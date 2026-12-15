@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
-use blockforge::{anim, export::geo, load, model::Model, render, validate, web};
+use blockforge::{anim, export::geo, load, model::Model, render, texture, validate, web};
 
 #[derive(Parser)]
 #[command(name = "blockforge", version, about = "GeckoLib-Modelle aus einer Textbeschreibung bauen")]
@@ -64,6 +64,22 @@ enum Cmd {
         /// Zeitpunkt in Sekunden für --anim
         #[arg(long, default_value_t = 0.0)]
         time: f64,
+        /// Ohne Textur, jeder Bone in einer Farbe
+        #[arg(long)]
+        flat: bool,
+        /// Mit dem Testmuster (R L O U V H) statt der echten Textur
+        #[arg(long, conflicts_with = "flat")]
+        uv_test: bool,
+    },
+    /// Schreibt nur die Textur als PNG (aus den Farben der .bf)
+    Texture {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Testmuster: jede Seite eigene Farbe und Buchstabe
+        /// (R=rechts, L=links, O=oben, U=unten, V=vorne, H=hinten)
+        #[arg(long)]
+        uv_test: bool,
     },
     /// Eine HTML-Datei mit 3D-Ansicht und Animations-Player (ohne Internet, ohne Server)
     Web {
@@ -77,6 +93,10 @@ enum Cmd {
         #[arg(long, default_value_t = 8765)]
         port: u16,
     },
+}
+
+fn base_dir(input: &Path) -> &Path {
+    input.parent().unwrap_or(Path::new("."))
 }
 
 fn write_file(path: &Path, text: &str) -> anyhow::Result<()> {
@@ -112,6 +132,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 eprintln!("Abgebrochen. Probleme beheben oder bei reinen Warnungen --force verwenden.");
                 return Ok(ExitCode::from(1));
             }
+            let (assets_dir, mod_id) = (assets.clone(), modid.clone());
             let (path, anim_path) = match (out, assets, modid) {
                 (Some(o), _, _) => {
                     let dir = o.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -134,6 +155,29 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             if !m.animations.is_empty() {
                 write_file(&anim_path, &geo::pretty(&anim::to_json(&m)))?;
             }
+            // texture: only generated ones are written; a `texture … file …` PNG belongs to the user
+            if m.look.file.is_none() {
+                let tex_path = match (&assets_dir, &mod_id) {
+                    (Some(a), Some(id)) => a.join("assets").join(id).join("textures").join("entity").join(format!("{}.png", m.name)),
+                    _ => path.parent().unwrap_or(Path::new(".")).join(format!("{}.png", m.name)),
+                };
+                if let Some(dir) = tex_path.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                texture::generate(&m).write_png(&tex_path)?;
+                println!("geschrieben: {}", tex_path.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Texture { input, out, uv_test } => {
+            let m = load(&input)?;
+            let tex = if uv_test { texture::debug(&m) } else { texture::for_model(&m, base_dir(&input))? };
+            let path = out.unwrap_or_else(|| {
+                let suffix = if uv_test { "_uvtest" } else { "" };
+                base_dir(&input).join(format!("{}{suffix}.png", m.name))
+            });
+            tex.write_png(&path)?;
+            println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Check { input } => {
@@ -156,7 +200,8 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let path = out.unwrap_or_else(|| {
                 input.parent().unwrap_or(Path::new(".")).join(format!("{}.html", m.name))
             });
-            write_file(&path, &web::static_page(&m, &diags))?;
+            let tex = texture::for_model(&m, base_dir(&input))?;
+            write_file(&path, &web::static_page(&m, &diags, Some(&tex)))?;
             println!("Im Browser öffnen: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
@@ -164,7 +209,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             web::serve(&input, port)?;
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Render { input, out, view, pose: pose_args, size, anim: anim_name, time } => {
+        Cmd::Render { input, out, view, pose: pose_args, size, anim: anim_name, time, flat, uv_test } => {
             let m = load(&input)?;
             let mut pose = render::Pose::new();
             if let Some(n) = &anim_name {
@@ -188,16 +233,22 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 }
             }
             let size = size.clamp(32, 2048);
+            let tex = if flat {
+                None
+            } else if uv_test {
+                Some(texture::debug(&m))
+            } else {
+                Some(texture::for_model(&m, base_dir(&input))?)
+            };
             let img = if view == "sheet" {
-                render::render_sheet(&m, &pose, size)
+                render::render_sheet(&m, &pose, size, tex.as_ref())
             } else {
                 let v = render::View::parse(&view)
                     .ok_or_else(|| anyhow::anyhow!("--view «{view}»: erlaubt sind sheet, front, side, top, iso"))?;
-                render::render_view(&m, &pose, v, size, None)
+                render::render_view(&m, &pose, v, size, None, tex.as_ref())
             };
-            let path = out.unwrap_or_else(|| {
-                input.parent().unwrap_or(Path::new(".")).join(format!("{}.png", m.name))
-            });
+            // "_preview" so it never overwrites the texture <model>.png
+            let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}_preview.png", m.name)));
             render::write_png(&img, &path)?;
             println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)

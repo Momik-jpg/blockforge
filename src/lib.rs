@@ -8,6 +8,7 @@ pub mod layout;
 pub mod model;
 pub mod parse;
 pub mod render;
+pub mod texture;
 pub mod uv;
 pub mod validate;
 pub mod web;

@@ -19,7 +19,7 @@ cargo build --release
 - `--target gl4` (Standard) schreibt nach `assets/<modid>/geo/`, `--target gl5` nach `assets/<modid>/geckolib/models/`.
 - `check` prüft eine `.bf` oder eine bestehende `.geo.json`. Der Exit-Code ist 1, wenn es Fehler gibt.
 - `info` zeigt den Bone-Baum, die Würfel und wie viel der Textur belegt ist.
-- `render` erzeugt ein PNG-Vorschaubild ohne Blockbench. Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front|side|top|iso` gibt es eine einzelne Ansicht.
+- `render` erzeugt ein PNG-Vorschaubild ohne Blockbench (`<modell>_preview.png`, mit Textur). Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front|side|top|iso` gibt es eine einzelne Ansicht.
   - `--pose bone=x,y,z` dreht einen Bone zusätzlich, wie eine Animation (Grad, Blockbench-Werte). Beispiel: `--pose right_arm=90,0,0` hebt den Arm nach vorne, `-90` nach hinten.
   - Jeder Bone bekommt eine eigene Farbe. Texturen zeigt die Vorschau noch nicht.
 
@@ -53,6 +53,25 @@ Koordinaten sind wie in Blockbench: Pixel, Y zeigt nach oben, `front` ist −z. 
 Seiten: `top bottom front back +x -x +y -y +z -z`
 
 **Links und rechts:** Der Mob schaut nach `front` (−z). Seine **rechte** Seite ist deshalb **+x**, die linke −x, so wie bei `geometry.humanoid` in Bedrock. Liegt ein Bone mit «right» oder «left» im Namen auf der falschen Seite, meldet `check` die Warnung `side-name`.
+
+## Texturen
+
+blockforge malt die Textur selbst aus den Farben in der `.bf`. `build` schreibt sie als `<modell>.png` (mit `--assets`: `assets/<modid>/textures/entity/`).
+
+| Befehl | Bedeutung |
+|---|---|
+| `bone <name> … color #rrggbb` | Grundfarbe aller Würfel des Bones |
+| `cube … color #rrggbb` | Farbe eines Würfels |
+| `paint <bone>[.<cube>] [seiten…] #rrggbb` | Seiten bemalen: `top bottom front back +x -x sides all` (ohne Seite = alle) |
+| `style noise 0.12 edge 0.3` | Pixel-Rauschen und dunklerer Rand, damit es nach Minecraft aussieht |
+| `texture 64x64 file skin.png` | Eigene Textur verwenden statt malen (Pfad relativ zur `.bf`) |
+
+Ohne Farbe bekommt jeder Bone eine Pastellfarbe. Ein gespiegelter Bone übernimmt die Farben und teilt die Textur mit dem Original. `#` mit einem Leerzeichen danach ist ein Kommentar, `#8a5a2b` ist eine Farbe.
+
+- `texture mob.bf` schreibt nur die Textur.
+- `texture mob.bf --uv-test` schreibt ein Testmuster: Jede Seite bekommt eine eigene Farbe und einen Buchstaben, R(echts) L(inks) O(ben) U(nten) V(orne) H(inten). Sieht ein Buchstabe im Spiel gespiegelt oder verkehrt aus, stimmt die UV-Ausrichtung nicht.
+- `render … --uv-test` zeigt das Testmuster in der Vorschau, `--flat` zeigt einfache Farben pro Bone.
+- In der Webansicht kannst du zwischen Textur, Testmuster und Farben wählen.
 
 ## Animationen
 

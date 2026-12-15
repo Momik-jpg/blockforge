@@ -4,20 +4,29 @@
 
 model test_mob
 texture 64x64
+style noise 0.12 edge 0.3
 
 bone body pivot 0 12 0
   cube torso size 8 12 4 at 0 12 0
+  paint body #3a7d8c                         # Hemd
 
 bone head parent body pivot 0 24 0
   cube skull size 8 8 8 above body.torso
   cube snout size 4 3 2 on head.skull front align bottom
+  paint head #c9a27a                         # Haut
+  paint head.skull top back +x -x #4a3020    # Haare
+  paint head.snout #b08560
 
 bone right_arm parent body pivot 6 22 0
   cube arm size 4 12 4 on body.torso +x align top
-mirror right_arm -> left_arm
+  paint right_arm #c9a27a
+  paint right_arm.arm top #3a7d8c            # Ärmel-Ansatz
+mirror right_arm -> left_arm                 # Farben werden mitgespiegelt
 
 bone right_leg parent body pivot 2 12 0
   cube leg size 4 12 4 below body.torso align +x
+  paint right_leg #34406a                    # Hose
+  paint right_leg.leg bottom #2a2a2a         # Schuhsohle
 mirror right_leg -> left_leg
 
 # --- Animationen (Werte wie in Blockbench: Grad, Pixel) ---

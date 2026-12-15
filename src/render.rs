@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 
-use crate::model::{Model, Vec3};
+use crate::model::{Face, Model, Vec3};
+use crate::texture::{self, Texture};
 
 /// Animated offset of one bone in editor space, like GeckoLib applies it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -194,13 +195,13 @@ fn dot(a: Vec3, b: Vec3) -> f64 {
 }
 
 /// Faces of a cube as corner indices (see bit layout in `cube_corners`), wound consistently.
-const FACES: [[usize; 4]; 6] = [
-    [0, 2, 6, 4], // -x
-    [1, 5, 7, 3], // +x
-    [0, 4, 5, 1], // -y
-    [2, 3, 7, 6], // +y
-    [0, 1, 3, 2], // -z
-    [4, 6, 7, 5], // +z
+pub const FACES: [(Face, [usize; 4]); 6] = [
+    (Face::NegX, [0, 2, 6, 4]),
+    (Face::PosX, [1, 5, 7, 3]),
+    (Face::NegY, [0, 4, 5, 1]),
+    (Face::PosY, [2, 3, 7, 6]),
+    (Face::NegZ, [0, 1, 3, 2]),
+    (Face::PosZ, [4, 6, 7, 5]),
 ];
 
 /// Pastel colours similar to Blockbench's marker colours.
@@ -226,13 +227,17 @@ pub struct Image {
 struct Tri {
     p: [Vec3; 3], // screen x, screen y, depth
     color: [u8; 3],
+    shade: f64,
+    /// texel coordinates per vertex, when a texture is used
+    uv: Option<[[f64; 2]; 3]>,
     id: u32,
     bone: u16,
 }
 
 /// Renders one view into a square image of `size` pixels. `scale` = pixels per model pixel;
-/// `None` fits the model into the image.
-pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<f64>) -> Image {
+/// `None` fits the model into the image. With `tex`, faces show the texture (transparent texels
+/// are holes, like cutout in Minecraft); without, every bone gets a flat colour.
+pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<f64>, tex: Option<&Texture>) -> Image {
     let mats = bone_matrices(m, pose);
     let (f, up_hint) = view.axes();
     let f = norm(f);
@@ -247,8 +252,9 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
         let color = PALETTE[bi % PALETTE.len()];
         for ci in 0..b.cubes.len() {
             let corners = cube_corners(m, &mats, bi, ci);
-            for face in FACES {
+            for (face_kind, face) in FACES {
                 id += 1;
+                let uvs = tex.and_then(|_| texture::corner_uvs(&b.cubes[ci], face_kind, face));
                 let w: Vec<Vec3> = face.iter().map(|&k| corners[k]).collect();
                 let n = cross(
                     [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]],
@@ -267,7 +273,14 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
                     max = [max[0].max(p[0]), max[1].max(p[1])];
                 }
                 for t in [[0, 1, 2], [0, 2, 3]] {
-                    tris.push(Tri { p: [s[t[0]], s[t[1]], s[t[2]]], color: c, id, bone: bi as u16 + 1 });
+                    tris.push(Tri {
+                        p: [s[t[0]], s[t[1]], s[t[2]]],
+                        color: c,
+                        shade,
+                        uv: uvs.map(|u| [u[t[0]], u[t[1]], u[t[2]]]),
+                        id,
+                        bone: bi as u16 + 1,
+                    });
                 }
             }
         }
@@ -320,12 +333,25 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
                 }
                 let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
                 let i = (y as u32 * size + x as u32) as usize;
-                if z < depth[i] - 1e-6 {
-                    depth[i] = z;
-                    face[i] = t.id;
-                    img.bone[i] = t.bone;
-                    img.rgb[i * 3..i * 3 + 3].copy_from_slice(&t.color);
+                if z >= depth[i] - 1e-6 {
+                    continue;
                 }
+                let color = match (tex, t.uv) {
+                    (Some(tx), Some(uv)) => {
+                        let u = w0 * uv[0][0] + w1 * uv[1][0] + w2 * uv[2][0];
+                        let v = w0 * uv[0][1] + w1 * uv[1][1] + w2 * uv[2][1];
+                        let texel = tx.get(u.floor() as i64, v.floor() as i64);
+                        if texel[3] < 128 {
+                            continue; // transparent texel: a hole, like cutout rendering
+                        }
+                        [0, 1, 2].map(|k| (texel[k] as f64 * t.shade) as u8)
+                    }
+                    _ => t.color,
+                };
+                depth[i] = z;
+                face[i] = t.id;
+                img.bone[i] = t.bone;
+                img.rgb[i * 3..i * 3 + 3].copy_from_slice(&color);
             }
         }
     }
@@ -346,8 +372,10 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
                 snapshot[(ny as u32 * size + nx as u32) as usize] != snapshot[i]
             });
             if edge {
-                for k in 0..3 {
-                    img.rgb[i * 3 + k] = (img.rgb[i * 3 + k] as f64 * 0.55) as u8;
+                // softer outlines on textured models so the texture stays readable
+                let k = if tex.is_some() { 0.75 } else { 0.55 };
+                for c in 0..3 {
+                    img.rgb[i * 3 + c] = (img.rgb[i * 3 + c] as f64 * k) as u8;
                 }
             }
         }
@@ -356,7 +384,7 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
 }
 
 /// 2x2 sheet: front | side / top | iso. All views use the same scale so sizes are comparable.
-pub fn render_sheet(m: &Model, pose: &Pose, tile: u32) -> Image {
+pub fn render_sheet(m: &Model, pose: &Pose, tile: u32, tex: Option<&Texture>) -> Image {
     let views = [View::Front, View::Side, View::Top, View::Iso];
     // common scale: the smallest "fit" scale of all views
     let scale = views
@@ -371,7 +399,7 @@ pub fn render_sheet(m: &Model, pose: &Pose, tile: u32) -> Image {
         bone: vec![0; (size * size) as usize],
     };
     for (k, v) in views.iter().enumerate() {
-        let img = render_view(m, pose, *v, tile, Some(scale));
+        let img = render_view(m, pose, *v, tile, Some(scale), tex);
         let (ox, oy) = ((k as u32 % 2) * tile, (k as u32 / 2) * tile);
         for y in 0..tile {
             for x in 0..tile {
@@ -506,7 +534,7 @@ mod tests {
     #[test]
     fn front_view_shows_right_arm_on_image_left() {
         let m = mob();
-        let img = render_view(&m, &Pose::new(), View::Front, 128, None);
+        let img = render_view(&m, &Pose::new(), View::Front, 128, None, None);
         let arm = m.bone_index("right_arm").unwrap() as u16 + 1;
         let xs: Vec<u32> = (0..img.w * img.h)
             .filter(|i| img.bone[*i as usize] == arm)
@@ -520,7 +548,7 @@ mod tests {
     #[test]
     fn sheet_has_all_bones_visible() {
         let m = mob();
-        let img = render_sheet(&m, &Pose::new(), 128);
+        let img = render_sheet(&m, &Pose::new(), 128, None);
         for i in 0..m.bones.len() {
             assert!(img.bone.contains(&(i as u16 + 1)), "bone {} not visible", m.bones[i].name);
         }

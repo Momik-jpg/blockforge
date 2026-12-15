@@ -13,6 +13,46 @@ pub struct Model {
     /// Set when an imported file contains a `poly_mesh`; GeckoLib does not render meshes.
     pub has_mesh: bool,
     pub animations: Vec<Animation>,
+    pub look: Look,
+}
+
+pub type Rgb = [u8; 3];
+
+/// Cube faces in editor space. Index order is used for `FacePaint`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Face {
+    /// +x = the mob's right side (Bedrock "east" box-UV rect)
+    PosX,
+    NegX,
+    PosY,
+    NegY,
+    PosZ,
+    /// -z = front ("north")
+    NegZ,
+}
+
+impl Face {
+    pub const ALL: [Face; 6] = [Face::PosX, Face::NegX, Face::PosY, Face::NegY, Face::PosZ, Face::NegZ];
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Colours per face; `None` falls back to the cube colour, then the bone colour, then the palette.
+pub type FacePaint = [Option<Rgb>; 6];
+
+/// Everything about the texture: colours from the `.bf`, style, or an existing PNG.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Look {
+    pub bone_colors: std::collections::HashMap<String, Rgb>,
+    /// (bone, cube) -> per-face colours
+    pub cube_paint: std::collections::HashMap<(String, String), FacePaint>,
+    /// 0..1, pixel noise like Minecraft textures
+    pub noise: f64,
+    /// 0..1, darker 1-texel border on every face
+    pub edge: f64,
+    /// Existing PNG to use instead of generating one (path as written in the `.bf`).
+    pub file: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

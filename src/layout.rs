@@ -1,6 +1,6 @@
 //! Turns parsed statements into a `Model`: resolves relative placement and mirroring.
 
-use crate::model::{Animation, Bone, Channel, Cube, Key, Model, Track, Uv, Vec3};
+use crate::model::{Animation, Bone, Channel, Cube, Face, Key, Model, Track, Uv, Vec3};
 use crate::parse::{err, BfError, CubeRef, Line, Place, Stmt};
 
 pub fn build(lines: &[Line]) -> Result<Model, BfError> {
@@ -11,6 +11,7 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
         bones: Vec::new(),
         has_mesh: false,
         animations: Vec::new(),
+        look: Default::default(),
     };
     // source bone -> mirrored bone, so mirrored children can follow mirrored parents
     let mut mirrored: Vec<(String, String)> = Vec::new();
@@ -18,11 +19,39 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
     for l in lines {
         match &l.stmt {
             Stmt::Model(n) => m.name = n.clone(),
-            Stmt::Texture(w, h) => {
+            Stmt::Texture(w, h, file) => {
                 m.tex_w = *w;
                 m.tex_h = *h;
+                m.look.file = file.clone();
             }
-            Stmt::Bone { name, parent, pivot, rotation } => {
+            Stmt::Style { noise, edge } => {
+                if let Some(n) = noise {
+                    m.look.noise = *n;
+                }
+                if let Some(e) = edge {
+                    m.look.edge = *e;
+                }
+            }
+            Stmt::Paint { bone, cube, faces, color } => {
+                let Some(b) = m.bone(bone) else {
+                    return err(l.no, format!("Bone «{bone}» zum Bemalen gibt es (noch) nicht"));
+                };
+                let cubes: Vec<String> = match cube {
+                    Some(c) if b.cubes.iter().any(|x| &x.name == c) => vec![c.clone()],
+                    Some(c) => return err(l.no, format!("Würfel «{c}» gibt es in Bone «{bone}» nicht")),
+                    None => b.cubes.iter().map(|x| x.name.clone()).collect(),
+                };
+                for c in cubes {
+                    let p = m.look.cube_paint.entry((bone.clone(), c)).or_insert([None; 6]);
+                    for f in faces {
+                        p[f.index()] = Some(*color);
+                    }
+                }
+            }
+            Stmt::Bone { name, parent, pivot, rotation, color } => {
+                if let Some(c) = color {
+                    m.look.bone_colors.insert(name.clone(), *c);
+                }
                 if m.bone(name).is_some() {
                     return err(l.no, format!("Bone «{name}» gibt es schon"));
                 }
@@ -96,6 +125,10 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     },
                     line: Some(l.no),
                 });
+                if let Some(col) = c.color {
+                    let key = (bone.name.clone(), c.name.clone());
+                    m.look.cube_paint.insert(key, [Some(col); 6]);
+                }
             }
             Stmt::Mirror { src, dst } => {
                 let Some(s) = m.bone(src).cloned() else {
@@ -137,6 +170,17 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     cubes,
                     line: Some(l.no),
                 });
+                // colours follow the mirror; the mob's right (+x) becomes its left (-x)
+                if let Some(c) = m.look.bone_colors.get(src).copied() {
+                    m.look.bone_colors.insert(dst.clone(), c);
+                }
+                for c in &s.cubes {
+                    if let Some(p) = m.look.cube_paint.get(&(src.clone(), c.name.clone())).copied() {
+                        let mut q = p;
+                        q.swap(Face::PosX.index(), Face::NegX.index());
+                        m.look.cube_paint.insert((dst.clone(), c.name.clone()), q);
+                    }
+                }
                 mirrored.push((src.clone(), dst.clone()));
             }
             Stmt::UvAuto => {} // cubes without uv are always packed automatically

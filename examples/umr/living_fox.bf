@@ -20,9 +20,11 @@ bone body pivot 0 9 0
 
 bone hips parent body pivot 0 10 3
   cube hips size 6 6 5 from -3 6.5 3
+  cube tail_collar size 4 4 1.5 from -2 8.5 7.5        # Fellkragen verdeckt den Schwanzansatz
   paint hips #d4691f
   paint hips.hips bottom #f2e6d0
   mark hips.hips top 2 0 2 5 #a84a14
+  paint hips.tail_collar #c45d18
 
 # --- Kopf --------------------------------------------------------------
 bone head parent body pivot 0 11.5 -7
@@ -38,26 +40,34 @@ bone head parent body pivot 0 11.5 -7
   paint head.snout #f2e6d0
   paint head.nose #141010
   paint head.neck front bottom #f2e6d0
-  # Augen flach in die Textur gemalt (leuchten), mit dunkler Pupille innen
-  mark head.skull front 0.5 1.5 1.5 1 #b8ff4a glow
-  mark head.skull front 1.5 1.5 0.5 1 #10140a
-  mark head.skull front 4 1.5 1.5 1 #b8ff4a glow
-  mark head.skull front 4 1.5 0.5 1 #10140a
-  mark head.skull front 1 2.5 0.5 1.5 #8a3a10      # Tränenstreifen
-  mark head.skull front 4.5 2.5 0.5 1.5 #8a3a10
+  # Augen: Brauenlinie, leuchtende Iris mit Verlauf, Schlitzpupille, Glanzpunkt, Tränenstreifen
+  mark head.skull front 0.5 1 2 0.5 #2a1d16          # Braue rechts
+  mark head.skull front 3.5 1 2 0.5 #2a1d16          # Braue links
+  mark head.skull front 0.5 1.5 2 1 #b8ff4a glow     # Iris rechts
+  mark head.skull front 3.5 1.5 2 1 #b8ff4a glow     # Iris links
+  mark head.skull front 0.5 2 2 0.5 #7fcc2a glow     # unten dunkler
+  mark head.skull front 3.5 2 2 0.5 #7fcc2a glow
+  mark head.skull front 1.5 1.5 0.5 1 #0c100a        # Schlitzpupille
+  mark head.skull front 4 1.5 0.5 1 #0c100a
+  mark head.skull front 0.5 1.5 0.5 0.5 #f4ffd8 glow # Glanzpunkt
+  mark head.skull front 5 1.5 0.5 0.5 #f4ffd8 glow
+  mark head.skull front 2 2.5 0.5 1.5 #8a3a10        # Tränenstreifen
+  mark head.skull front 3.5 2.5 0.5 1.5 #8a3a10
 
 bone jaw parent head pivot 0 10 -13
   cube jaw size 3 1 3 from -1.5 9 -16
   paint jaw #f2e6d0
 
-bone right_ear parent head pivot 2 15 -10
-  cube base size 3 1 1 from 0.5 15 -10.5
-  cube mid size 2 1 1 from 1 16 -10.5
-  cube tip size 1 1 1 from 1.5 17 -10.5
+bone right_ear parent head pivot 2 15 -10 rotate -10 0 -12
+  cube base size 3 2 1 from 0.5 15 -10.5
+  cube mid size 2 1 1 from 1 17 -10.5
+  cube tip size 1 1 1 from 1.5 18 -10.5
   paint right_ear #d4691f
-  mark right_ear.base front 1 0 1 1 #f2e6d0        # Innenohr
-  mark right_ear.mid front 0.5 0 1 1 #f2e6d0
+  paint right_ear.base back #2a1d16                 # Ohr-Rückseite dunkel
+  paint right_ear.mid back #2a1d16
   paint right_ear.tip #1f1612
+  mark right_ear.base front 1 0.5 1 1.5 #f2e6d0      # Innenohr
+  mark right_ear.mid front 0.5 0 1 1 #f2e6d0
 mirror right_ear -> left_ear
 
 # --- Schwanz: 4 Glieder, Wurzel steckt in der Hüfte (keine Lücke) ---------

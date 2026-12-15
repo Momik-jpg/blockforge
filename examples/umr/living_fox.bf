@@ -1,4 +1,4 @@
-# Living Fox v7 – Fuchs der Living-Fraktion für UMR
+# Living Fox v8 – Fuchs der Living-Fraktion für UMR
 # Keilförmiger Kopf, tiefe Brust und schlanke Taille, buschiger Schwanz mit dunklem Band,
 # schlanke Beine mit Wurzelringen, Moos das an den Seiten herunterwächst, grüne Leuchtpilze.
 # Mob schaut nach -z, rechte Seite = +x.
@@ -6,7 +6,7 @@
 
 model living_fox
 texture 64x64
-style noise 0.1 edge 0.2 shade 0.35 density 2 fur 0.6
+style noise 0.08 edge 0.18 shade 0.35 density 4 fur 0.8
 
 # --- Rumpf: tiefe Brust, schlanke Taille, Hüfte -----------------------------
 bone body pivot 0 11 0
@@ -37,14 +37,23 @@ bone hips parent body pivot 0 11 3
   mark hips.hips -x 0 0 5 1 #b8551a
 
 # --- Kopf: Keil aus Hinterkopf, Wangenkrause, Gesicht, Schnauze ----------
-bone head parent body pivot 0 13.5 -7.5
-  cube neck size 4 5.5 3 from -2 11 -9.5
+# Hals als eigener Bone: bleibt am Körper, der Kopf dreht sich darauf
+bone neck parent body pivot 0 13.5 -7.5
+  cube neck size 4.5 5 3.5 from -2.25 11 -10
+  cube nape size 5 2 3.5 from -2.5 15 -9.5
+  cube throat size 3.5 3.5 1 from -1.75 11.5 -10.75
+  paint neck #d4691f
+  paint neck.neck front bottom #f2e6d0
+  paint neck.throat #f2e6d0
+  mark neck.nape top 1 0 3 3.5 #b8551a              # dunklerer Nacken
+  mark neck.nape back 0 0 5 1 #b8551a
+
+bone head parent neck pivot 0 14 -9.5
   cube skull size 6 5 4 from -3 13.5 -13
   cube ruff size 7.5 2 2.5 from -3.75 12.5 -12.5
   cube muzzle size 3 2.5 3.5 from -1.5 13.5 -16.5
   cube nose size 2 1.25 1 from -1 15 -17.25
   paint head #d4691f
-  paint head.neck front bottom #f2e6d0
   paint head.ruff +x -x bottom front #f2e6d0   # Wangenfell flach am Kiefer
   paint head.muzzle +x -x bottom front #f2e6d0 # Schnauze: oben orange, Seiten weiss
   paint head.nose #141010
@@ -52,18 +61,30 @@ bone head parent body pivot 0 13.5 -7.5
   # Gesicht direkt auf der Schädelfront: Braue, grosse Iris, Schlitzpupille, Glanzpunkt, Tränenstreifen
   mark head.skull front 0 3 1.5 2 #f2e6d0          # weisse Wangen
   mark head.skull front 4.5 3 1.5 2 #f2e6d0
-  mark head.skull front 0.5 0.5 1.5 0.5 #2a1d16
-  mark head.skull front 4 0.5 1.5 0.5 #2a1d16
-  mark head.skull front 0.5 1 1.5 1.5 #b8ff4a glow
-  mark head.skull front 4 1 1.5 1.5 #b8ff4a glow
-  mark head.skull front 0.5 2 1.5 0.5 #7fcc2a glow
-  mark head.skull front 4 2 1.5 0.5 #7fcc2a glow
-  mark head.skull front 1 1 0.5 1.5 #0c100a
-  mark head.skull front 4.5 1 0.5 1.5 #0c100a
-  mark head.skull front 0.5 1 0.5 0.5 #f4ffd8 glow
-  mark head.skull front 5 1 0.5 0.5 #f4ffd8 glow
-  mark head.skull front 1 2.5 0.5 1 #8a3a10
-  mark head.skull front 4.5 2.5 0.5 1 #8a3a10
+  # helle Braue, dunkler Lidrand, Iris mit Verlauf von hell oben nach dunkel unten,
+  # Schlitzpupille, zwei Glanzpunkte, dunkler Tränenstreifen vom inneren Augenwinkel
+  mark head.skull front 0.25 0.25 1.75 0.5 #f0c890
+  mark head.skull front 4 0.25 1.75 0.5 #f0c890
+  mark head.skull front 0.25 0.75 2 2 #1a1210
+  mark head.skull front 3.75 0.75 2 2 #1a1210
+  mark head.skull front 2 0.75 0.25 0.25 #d4691f        # Mandelform: Ecken abrunden
+  mark head.skull front 0.25 2.5 0.25 0.25 #d4691f
+  mark head.skull front 3.75 0.75 0.25 0.25 #d4691f
+  mark head.skull front 5.5 2.5 0.25 0.25 #d4691f
+  mark head.skull front 0.5 1 1.5 1.5 #d4ff6a glow
+  mark head.skull front 4 1 1.5 1.5 #d4ff6a glow
+  mark head.skull front 0.5 1.5 1.5 0.5 #a8ec3c glow
+  mark head.skull front 4 1.5 1.5 0.5 #a8ec3c glow
+  mark head.skull front 0.5 2 1.5 0.5 #6cb424 glow
+  mark head.skull front 4 2 1.5 0.5 #6cb424 glow
+  mark head.skull front 1 1 0.5 1.5 #0a0d08
+  mark head.skull front 4.5 1 0.5 1.5 #0a0d08
+  mark head.skull front 1.5 1 0.25 0.25 #ffffff glow
+  mark head.skull front 5 1 0.25 0.25 #ffffff glow
+  mark head.skull front 0.75 2 0.25 0.25 #eaffc8 glow
+  mark head.skull front 4.25 2 0.25 0.25 #eaffc8 glow
+  mark head.skull front 1.5 2.75 0.5 1.25 #3a1a0c
+  mark head.skull front 4 2.75 0.5 1.25 #3a1a0c
 
 bone jaw parent head pivot 0 13.5 -13
   cube jaw size 2.5 1 3 from -1.25 12.5 -16
@@ -87,24 +108,24 @@ bone tail1 parent hips pivot 0 13 8 rotate 25 0 0
   paint tail1 #d4691f
 
 bone tail2 parent tail1 pivot 0 11.5 11 rotate -8 0 0
-  cube t2 size 5 5 4 from -2.5 9 11
+  cube t2 size 5 5 5 from -2.5 9 10
   cube t2_fluff size 5.5 4 3 from -2.75 9.5 11.5
   paint tail2 #d4691f
   paint tail2.t2 bottom #e8d2b0
   mark tail2.t2 top 1 0 3 4 #b8551a
 
 bone tail3 parent tail2 pivot 0 11.5 15 rotate -10 0 0
-  cube t3 size 5 5 3 from -2.5 9 15
+  cube t3 size 4.5 4.5 4 from -2.25 9.25 14
   paint tail3 #c45d18
   paint tail3.t3 bottom #e8d2b0
   mark tail3.t3 top 1 0 3 3 #a84a14
 
 bone tail_band parent tail3 pivot 0 11.5 18 rotate -8 0 0
-  cube band size 4.5 4.5 2 from -2.25 9.25 18
+  cube band size 4 4 3 from -2 9.5 17
   paint tail_band #5a2a10
 
 bone tail_tip parent tail_band pivot 0 11.5 20 rotate -6 0 0
-  cube tip size 3.5 3.5 2 from -1.75 9.75 20
+  cube tip size 3.5 3.5 2.5 from -1.75 9.75 19.5
   cube tip_end size 2 2 1.5 from -1 10.5 22
   paint tail_tip #f2e6d0
 
@@ -290,8 +311,8 @@ anim sleep length 4 loop
   key back_left_leg rot 4 -70 0 0
   key head rot 0 8 20 0
   key head rot 4 8 20 0
-  key tail1 rot 0 -25 45 0
-  key tail1 rot 4 -25 45 0
+  key tail1 rot 0 -35 45 0
+  key tail1 rot 4 -35 45 0
   key tail2 rot 0 0 30 0
   key tail2 rot 4 0 30 0
   key tail3 rot 0 0 25 0

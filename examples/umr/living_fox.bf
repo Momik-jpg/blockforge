@@ -1,88 +1,154 @@
-# Living Fox – Fuchs der Living-Fraktion für UMR
-# Moos auf dem Rücken, ein Spross mit leuchtendem Blatt, leuchtend grüne Augen.
+# Living Fox v2 – Fuchs der Living-Fraktion für UMR
+# Moos, Spross und Leuchtpilz auf dem Rücken, Wurzelringe an den Vorderbeinen, leuchtende Augen.
 # Mob schaut nach -z, rechte Seite = +x. Clips für UmrBlockbenchMob: idle, walk, attack, hurt, death.
 
 model living_fox
 texture 64x64
-style noise 0.12 edge 0.3
+style noise 0.14 edge 0.25 shade 0.35 density 2
 
-# --- Körper ---
+# --- Rumpf -------------------------------------------------------------
 bone body pivot 0 9 0
-  cube torso size 6 6 11 from -3 6 -5.5
-  cube chest size 4 3 1 on body.torso front align bottom
-  paint body #d9782d
-  paint body.chest #f4ead8
-  paint body.torso bottom #f4ead8
+  cube chest size 6 6 5 from -3 6.5 -7
+  cube belly size 5 5 5 from -2.5 7 -2
+  cube fluff size 4 3 1 from -2 6 -7.5
+  paint body #d4691f
+  paint body.fluff #f2e6d0
+  paint body.chest bottom #f2e6d0
+  paint body.belly bottom #f2e6d0
 
-bone moss parent body pivot 0 12 0
-  cube moss size 5 1 7 above body.torso
-  paint moss #4f8f3a
+bone hips parent body pivot 0 10 3
+  cube hips size 6 6 5 from -3 6.5 3
+  paint hips #d4691f
+  paint hips.hips bottom #f2e6d0
 
-bone sprout parent moss pivot 0 13 1
-  cube stem size 1 3 1 from -0.5 13 0.5
-  cube leaf size 3 1 3 from -1.5 16 -0.5
-  paint sprout.stem #3d6b2a
-  paint sprout.leaf #9cff6a glow
+# --- Kopf --------------------------------------------------------------
+bone head parent body pivot 0 11.5 -7
+  cube neck size 4 4 3 from -2 9 -9
+  cube skull size 6 5 5 from -3 10 -13
+  cube right_cheek size 1 2 3 from 3 10 -12
+  cube left_cheek size 1 2 3 from -4 10 -12
+  cube snout size 3 2 4 from -1.5 10 -17
+  cube nose size 2 1 1 from -1 11 -17.5
+  cube right_eye size 1 1 1 from 1.5 13 -13.5
+  cube left_eye size 1 1 1 from -2.5 13 -13.5
+  paint head #d4691f
+  paint head.right_cheek #f2e6d0
+  paint head.left_cheek #f2e6d0
+  paint head.snout #f2e6d0
+  paint head.snout top #d4691f
+  paint head.nose #141010
+  paint head.neck front bottom #f2e6d0
+  paint head.right_eye #b8ff4a glow
+  paint head.left_eye #b8ff4a glow
 
-# --- Kopf ---
-bone head parent body pivot 0 11 -5.5
-  cube skull size 8 6 6 from -4 8 -11.5
-  cube snout size 4 2 3 on head.skull front align bottom
-  cube nose size 2 1 1 on head.snout front align top
-  cube right_eye size 1 1 1 from 1.5 11 -12
-  cube left_eye size 1 1 1 from -2.5 11 -12
-  paint head #d9782d
-  paint head.snout #f4ead8
-  paint head.skull bottom #f4ead8
-  paint head.nose #2a1d16
-  paint head.right_eye #9cff6a glow
-  paint head.left_eye #9cff6a glow
+bone jaw parent head pivot 0 10 -13
+  cube jaw size 3 1 3 from -1.5 9 -16
+  paint jaw #f2e6d0
 
-bone right_ear parent head pivot 3 14 -9
-  cube ear size 2 3 1 from 2 14 -9.5
-  paint right_ear #d9782d
-  paint right_ear.ear front #2a1d16
+bone right_ear parent head pivot 2 15 -10
+  cube base size 3 1 1 from 0.5 15 -10.5
+  cube mid size 2 1 1 from 1 16 -10.5
+  cube tip size 1 1 1 from 1.5 17 -10.5
+  paint right_ear #d4691f
+  paint right_ear.mid front #f2e6d0
+  paint right_ear.tip #1f1612
 mirror right_ear -> left_ear
 
-# --- Schwanz ---
-bone tail parent body pivot 0 10 5.5 rotate 20 0 0
-  cube tail size 4 4 8 from -2 8 5.5
-  paint tail #d9782d
+# --- Schwanz: 4 Glieder, Wurzel steckt in der Hüfte (keine Lücke) ---------
+bone tail1 parent hips pivot 0 11 7.5 rotate 30 0 0
+  cube t1 size 3 3 4 from -1.5 9.5 6.5
+  paint tail1 #d4691f
 
-bone tail_tip parent tail pivot 0 10 13.5
-  cube tip size 4 4 3 from -2 8 13.5
-  paint tail_tip #f4ead8
+bone tail2 parent tail1 pivot 0 11 10 rotate -8 0 0
+  cube t2 size 4 4 4 from -2 9 9.5
+  paint tail2 #d4691f
 
-# --- Beine ---
-bone front_right_leg parent body pivot 2 6 -4.5
-  cube leg size 2 6 2 below body.torso align +x front
-  paint front_right_leg #2a1d16
+bone tail3 parent tail2 pivot 0 11 13 rotate -8 0 0
+  cube t3 size 4 4 3 from -2 9 13
+  paint tail3 #c45d18
+
+bone tail_tip parent tail3 pivot 0 11 15.5 rotate -6 0 0
+  cube tip size 3 3 3 from -1.5 9.5 15.5
+  paint tail_tip #f2e6d0
+
+# --- Living: Moos, Spross, Leuchtpilz -----------------------------------
+bone moss parent body pivot 0 12 -1.5
+  cube shoulder_moss size 4 1 5 from -2 12 -4
+  cube hip_moss size 3 1 3 from -1.5 12 4
+  cube cap size 2 1 2 from 0.5 14 4.5
+  cube cap_stem size 1 1 1 from 1 13 5
+  paint moss #4f8f3a
+  paint moss.cap_stem #e8e0c8
+  paint moss.cap #7dffb0 glow
+
+bone sprout parent moss pivot 0 13 -1.5
+  cube stem size 1 3 1 from -0.5 13 -2
+  cube leaf size 3 1 2 from -1.5 15.5 -2.5
+  paint sprout.stem #3d6b2a
+  paint sprout.leaf #a6ff5c glow
+
+# --- Vorderbeine (mit Wurzelring) ------------------------------------
+bone front_right_leg parent body pivot 2 7.5 -5
+  cube upper size 2 4 2 from 1 4 -6
+  paint front_right_leg #d4691f
+
+bone front_right_lower parent front_right_leg pivot 2 4 -5
+  cube lower size 2 3.5 2 from 1 1 -6
+  cube root_ring size 2 1 2 from 1 3 -6 inflate 0.25
+  paint front_right_lower #1f1612
+  paint front_right_lower.root_ring #6b4a2a
+
+bone front_right_paw parent front_right_lower pivot 2 1 -5
+  cube paw size 2 1 3 from 1 0 -7
+  paint front_right_paw #1f1612
 mirror front_right_leg -> front_left_leg
+mirror front_right_lower -> front_left_lower
+mirror front_right_paw -> front_left_paw
 
-bone back_right_leg parent body pivot 2 6 4.5
-  cube leg size 2 6 2 below body.torso align +x back
-  paint back_right_leg #2a1d16
+# --- Hinterbeine ------------------------------------------------------
+bone back_right_leg parent hips pivot 2 8 5.5
+  cube thigh size 3 4 4 from 0.5 5 3.5
+  paint back_right_leg #d4691f
+
+bone back_right_lower parent back_right_leg pivot 2 5 6
+  cube lower size 2 4 2 from 1 1 5
+  paint back_right_lower #1f1612
+
+bone back_right_paw parent back_right_lower pivot 2 1 6
+  cube paw size 2 1 3 from 1 0 4
+  paint back_right_paw #1f1612
 mirror back_right_leg -> back_left_leg
+mirror back_right_lower -> back_left_lower
+mirror back_right_paw -> back_left_paw
 
-# --- Animationen ---
+# --- Animationen ------------------------------------------------------
 
 anim walk length 0.8 loop
   swing front_right_leg rot x 24
+  swing front_right_lower rot x 14 phase 0.25
   swing back_left_leg rot x 24
+  swing back_left_lower rot x 14 phase 0.25
   swing front_left_leg rot x 24 phase 0.5
+  swing front_left_lower rot x 14 phase 0.75
   swing back_right_leg rot x 24 phase 0.5
-  swing tail rot y 10
-  swing tail_tip rot y 12 phase 0.15
+  swing back_right_lower rot x 14 phase 0.75
+  swing tail1 rot y 8
+  swing tail2 rot y 10 phase 0.1
+  swing tail3 rot y 12 phase 0.2
+  swing tail_tip rot y 12 phase 0.3
   swing head rot x 3 phase 0.25
+  swing hips rot x 2 phase 0.5
   swing body pos y 0.3 phase 0.25
 
 anim idle length 3 loop
-  swing tail rot y 14
-  swing tail_tip rot y 16 phase 0.2
+  swing tail1 rot y 10
+  swing tail2 rot y 12 phase 0.1
+  swing tail3 rot y 14 phase 0.2
+  swing tail_tip rot y 14 phase 0.3
   swing head rot y 10
   swing right_ear rot z 6
   swing left_ear rot z -6 phase 0.3
-  swing sprout rot z 5
+  swing sprout rot z 6
   swing body scale y 0.015 offset 1
 
 anim attack length 0.6
@@ -95,8 +161,12 @@ anim attack length 0.6
   key body rot 0.5 -8 0 0 ease easeInQuad
   key body rot 0.6 0 0 0
   key head rot 0 0 0 0
-  key head rot 0.4 25 0 0 ease easeInQuad
+  key head rot 0.4 20 0 0 ease easeInQuad
   key head rot 0.6 0 0 0 ease easeOutSine
+  key jaw rot 0 0 0 0
+  key jaw rot 0.3 25 0 0 ease easeOutQuad
+  key jaw rot 0.42 0 0 0 ease easeInQuad
+  key jaw rot 0.6 0 0 0
 
 anim hurt length 0.3
   key body rot 0 0 0 0
@@ -105,6 +175,12 @@ anim hurt length 0.3
   key head rot 0 0 0 0
   key head rot 0.1 -15 0 0 ease easeOutQuad
   key head rot 0.3 0 0 0
+  key right_ear rot 0 0 0 0
+  key right_ear rot 0.1 -25 0 0
+  key right_ear rot 0.3 0 0 0
+  key left_ear rot 0 0 0 0
+  key left_ear rot 0.1 -25 0 0
+  key left_ear rot 0.3 0 0 0
 
 anim death length 1 hold
   key body rot 0 0 0 0
@@ -114,3 +190,5 @@ anim death length 1 hold
   key body pos 0.6 0 0 0
   key body pos 0.8 0 -3 0 ease easeInQuad
   key body pos 1 0 -3 0
+  key head rot 0 0 0 0
+  key head rot 1 15 0 0 ease easeOutSine

@@ -140,11 +140,14 @@ enum Cmd {
         #[arg(long)]
         root: Option<PathBuf>,
     },
-    /// Live-Ansicht im Browser: lädt neu, sobald die .bf gespeichert wird (nur auf diesem PC erreichbar)
+    /// Live-Ansicht im Browser: lädt neu, sobald die .bf gespeichert wird (mit --lan auch auf dem Handy im selben WLAN)
     Serve {
         input: PathBuf,
         #[arg(long, default_value_t = 8765)]
         port: u16,
+        /// Auch im lokalen Netz erreichbar machen (z. B. Handy im selben WLAN). Der Server liefert nur diese Ansicht aus.
+        #[arg(long)]
+        lan: bool,
     },
 }
 
@@ -385,8 +388,8 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             mcp::run(&root)?;
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Serve { input, port } => {
-            web::serve(&input, port)?;
+        Cmd::Serve { input, port, lan } => {
+            web::serve(&input, port, lan)?;
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Render { input, out, view, pose: pose_args, size, anim: anim_name, time, flat, uv_test } => {

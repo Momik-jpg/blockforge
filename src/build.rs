@@ -76,7 +76,15 @@ pub fn write_all(m: &Model, input: &Path, o: &BuildOpts) -> anyhow::Result<Vec<P
     if let Some(p) = out.texture {
         mkdirs(&p)?;
         texture::generate(m).write_png(&p)?;
-        written.push(p);
+        // GeckoLib/UMR pick up <id>_glowmask.png automatically when it exists
+        if let Some(g) = texture::glowmask(m) {
+            let gp = p.with_file_name(format!("{}_glowmask.png", m.name));
+            g.write_png(&gp)?;
+            written.push(p);
+            written.push(gp);
+        } else {
+            written.push(p);
+        }
     }
     Ok(written)
 }

@@ -243,7 +243,7 @@ function draw(pose) {
         const out = ap(V, sub(fc, mid)), q = ap(V, sub(fc, center));
         if (out[0]*(0-q[0]) + out[1]*(0-q[1]) + out[2]*(-D-q[2]) < -1e-6) return;
         const n = cross(sub(wp[1],wp[0]), sub(wp[3],wp[0])); const nl = Math.hypot(...n);
-        const shade = nl > 0 ? 0.62 + 0.38*Math.abs(dot(norm(n), light)) : 0.8;
+        const shade = (c.glow && c.glow[fi]) ? 1.0 : nl > 0 ? 0.62 + 0.38*Math.abs(dot(norm(n), light)) : 0.8;
         id++;
         const p = wp.map(q => { const s = project(q); return [s[0]*dpr, s[1]*dpr, s[2]]; });
         const uv = c.uv && c.uv[fi];

@@ -22,7 +22,8 @@ pub fn data_json(m: &Model, diags: &[Diag], tex: Option<&Texture>) -> Value {
     let bones: Vec<Value> = m
         .bones
         .iter()
-        .map(|b| {
+        .enumerate()
+        .map(|(bi, b)| {
             json!({
                 "name": b.name,
                 "parent": b.parent,
@@ -32,7 +33,8 @@ pub fn data_json(m: &Model, diags: &[Diag], tex: Option<&Texture>) -> Value {
                     "from": c.from, "size": c.size, "pivot": c.pivot,
                     "rotation": c.rotation, "inflate": c.inflate,
                     // texel coords per face corner, same face/corner order as the viewer's FACES
-                    "uv": FACES.iter().map(|(f, k)| texture::corner_uvs(c, *f, *k)).collect::<Vec<_>>()
+                    "uv": FACES.iter().map(|(f, k)| texture::corner_uvs(c, *f, *k)).collect::<Vec<_>>(),
+                    "glow": FACES.iter().map(|(f, _)| texture::is_glow(m, bi, c, *f)).collect::<Vec<_>>()
                 })).collect::<Vec<_>>()
             })
         })

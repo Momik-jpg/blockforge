@@ -81,6 +81,13 @@ enum Cmd {
         #[arg(long, conflicts_with = "flat")]
         uv_test: bool,
     },
+    /// Blockbench-Projekt (.bbmodel, GeckoLib-Format) mit Textur und Animationen
+    Bbmodel {
+        input: PathBuf,
+        /// Standard: <modell>.bbmodel neben der Eingabe
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// Schreibt nur die Textur als PNG (aus den Farben der .bf)
     Texture {
         input: PathBuf,
@@ -251,6 +258,14 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             for p in build::write_all(&m, &input, &opts)? {
                 println!("geschrieben: {}", p.display());
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Bbmodel { input, out } => {
+            let m = load(&input)?;
+            let tex = texture::for_model(&m, base_dir(&input))?;
+            let v = blockforge::export::bbmodel::to_json(&m, &tex)?;
+            let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}.bbmodel", m.name)));
+            write_file(&path, &serde_json::to_string(&v)?)?;
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Texture { input, out, uv_test } => {

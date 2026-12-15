@@ -1,8 +1,8 @@
-# Living Fox v6 – Fuchs der Living-Fraktion für UMR
+# Living Fox v7 – Fuchs der Living-Fraktion für UMR
 # Keilförmiger Kopf, tiefe Brust und schlanke Taille, buschiger Schwanz mit dunklem Band,
 # schlanke Beine mit Wurzelringen, Moos das an den Seiten herunterwächst, grüne Leuchtpilze.
 # Mob schaut nach -z, rechte Seite = +x.
-# Clips: idle, walk, attack (Mäusesprung), hurt, death, sleep.
+# Clips: idle, walk, run, sit, sniff, stretch, attack (Mäusesprung), hurt, death, sleep.
 
 model living_fox
 texture 64x64
@@ -11,8 +11,8 @@ style noise 0.1 edge 0.2 shade 0.35 density 2 fur 0.6
 # --- Rumpf: tiefe Brust, schlanke Taille, Hüfte -----------------------------
 bone body pivot 0 11 0
   cube chest size 6 7 5 from -3 7 -7
-  cube waist size 5 5.5 5 from -2.5 8.5 -2
-  cube bib size 3.5 4.5 1 from -1.75 7.5 -7.5
+  cube waist size 5 4.5 5 from -2.5 9.5 -2
+  cube bib size 3.5 4.5 1 from -1.75 7.5 -7.75
   paint body #d4691f
   paint body.bib #f2e6d0
   paint body.chest bottom #f2e6d0
@@ -21,8 +21,8 @@ bone body pivot 0 11 0
   mark body.waist top 1.5 0 2 5 #a84a14
   mark body.chest +x 0 5 5 2 #e8d2b0             # heller Bauch an den Seiten
   mark body.chest -x 0 5 5 2 #e8d2b0
-  mark body.waist +x 0 4 5 1.5 #e8d2b0
-  mark body.waist -x 0 4 5 1.5 #e8d2b0
+  mark body.waist +x 0 3.5 5 1 #e8d2b0
+  mark body.waist -x 0 3.5 5 1 #e8d2b0
   mark body.chest +x 0 0 5 1 #b8551a             # oben dunkler
   mark body.chest -x 0 0 5 1 #b8551a
 
@@ -37,85 +37,92 @@ bone hips parent body pivot 0 11 3
   mark hips.hips -x 0 0 5 1 #b8551a
 
 # --- Kopf: Keil aus Hinterkopf, Wangenkrause, Gesicht, Schnauze ----------
-bone head parent body pivot 0 13 -7
-  cube neck size 4 4 3 from -2 10.5 -9
-  cube skull size 7 5 4 from -3.5 11.5 -12
-  cube ruff size 8 3 3 from -4 11 -11.5
-  cube face size 5 4 2 from -2.5 11.5 -14
-  cube muzzle size 3 2.5 3 from -1.5 11.5 -17
-  cube nose size 2 1 1 from -1 12.75 -17.5
+bone head parent body pivot 0 13.5 -7.5
+  cube neck size 4 5.5 3 from -2 11 -9.5
+  cube skull size 6 5 4 from -3 13.5 -13
+  cube ruff size 7.5 2 2.5 from -3.75 12.5 -12.5
+  cube muzzle size 3 2.5 3.5 from -1.5 13.5 -16.5
+  cube nose size 2 1.25 1 from -1 15 -17.25
   paint head #d4691f
   paint head.neck front bottom #f2e6d0
-  paint head.ruff +x -x bottom front #f2e6d0   # Wangenkrause seitlich und unten weiss
+  paint head.ruff +x -x bottom front #f2e6d0   # Wangenfell flach am Kiefer
   paint head.muzzle +x -x bottom front #f2e6d0 # Schnauze: oben orange, Seiten weiss
   paint head.nose #141010
-  mark head.muzzle top 1 0 1 3 #b8551a             # dunkler Nasenrücken
-  # Augen: Braue, leuchtende Iris mit Verlauf, Schlitzpupille, Glanzpunkt, Tränenstreifen
-  mark head.face front 0.5 1 1.5 0.5 #2a1d16
-  mark head.face front 3 1 1.5 0.5 #2a1d16
-  mark head.face front 0.5 1.5 1.5 1 #b8ff4a glow
-  mark head.face front 3 1.5 1.5 1 #b8ff4a glow
-  mark head.face front 0.5 2 1.5 0.5 #7fcc2a glow
-  mark head.face front 3 2 1.5 0.5 #7fcc2a glow
-  mark head.face front 1 1.5 0.5 1 #0c100a
-  mark head.face front 3.5 1.5 0.5 1 #0c100a
-  mark head.face front 0.5 1.5 0.5 0.5 #f4ffd8 glow
-  mark head.face front 4 1.5 0.5 0.5 #f4ffd8 glow
-  mark head.face front 1.5 2.5 0.5 1.5 #8a3a10
-  mark head.face front 3 2.5 0.5 1.5 #8a3a10
+  mark head.muzzle top 1 0 1 3.5 #b8551a           # dunkler Nasenrücken
+  # Gesicht direkt auf der Schädelfront: Braue, grosse Iris, Schlitzpupille, Glanzpunkt, Tränenstreifen
+  mark head.skull front 0 3 1.5 2 #f2e6d0          # weisse Wangen
+  mark head.skull front 4.5 3 1.5 2 #f2e6d0
+  mark head.skull front 0.5 0.5 1.5 0.5 #2a1d16
+  mark head.skull front 4 0.5 1.5 0.5 #2a1d16
+  mark head.skull front 0.5 1 1.5 1.5 #b8ff4a glow
+  mark head.skull front 4 1 1.5 1.5 #b8ff4a glow
+  mark head.skull front 0.5 2 1.5 0.5 #7fcc2a glow
+  mark head.skull front 4 2 1.5 0.5 #7fcc2a glow
+  mark head.skull front 1 1 0.5 1.5 #0c100a
+  mark head.skull front 4.5 1 0.5 1.5 #0c100a
+  mark head.skull front 0.5 1 0.5 0.5 #f4ffd8 glow
+  mark head.skull front 5 1 0.5 0.5 #f4ffd8 glow
+  mark head.skull front 1 2.5 0.5 1 #8a3a10
+  mark head.skull front 4.5 2.5 0.5 1 #8a3a10
 
-bone jaw parent head pivot 0 11.5 -14
-  cube jaw size 3 1 3 from -1.5 10.5 -17
+bone jaw parent head pivot 0 13.5 -13
+  cube jaw size 2.5 1 3 from -1.25 12.5 -16
   paint jaw #f2e6d0
 
-bone right_ear parent head pivot 2 16.5 -10 rotate -10 0 -12
-  cube base size 3 2 1 from 0.5 16.5 -10.5
-  cube mid size 2 1.5 1 from 1 18.5 -10.5
-  cube tip size 1 1.5 1 from 1.5 20 -10.5
+bone right_ear parent head pivot 2 18 -10.5 rotate -8 0 -20
+  cube base size 3.5 1.5 1 from 0.25 18 -11
+  cube mid size 2.5 1.5 1 from 0.75 19.5 -11
+  cube tip size 1.5 1 1 from 1.25 21 -11
   paint right_ear #d4691f
   paint right_ear.base back #2a1d16
   paint right_ear.mid back #2a1d16
   paint right_ear.tip #1f1612
-  mark right_ear.base front 1 0.5 1 1.5 #f2e6d0
-  mark right_ear.mid front 0.5 0 1 1.5 #f2e6d0
+  mark right_ear.base front 1 0 1.5 1.5 #f2e6d0
+  mark right_ear.mid front 0.5 0 1.5 1.5 #f2e6d0
 mirror right_ear -> left_ear
 
-# --- Schwanz: buschig, dickste Stelle in der Mitte, dunkles Band, weisse Spitze
-bone tail1 parent hips pivot 0 13 8 rotate 35 0 0
+# --- Schwanz: buschige Lunte mit Bogen nach oben, heller Unterseite, dunklem Band
+bone tail1 parent hips pivot 0 13 8 rotate 25 0 0
   cube t1 size 3 3 4 from -1.5 10 7
   paint tail1 #d4691f
 
-bone tail2 parent tail1 pivot 0 11.5 11
+bone tail2 parent tail1 pivot 0 11.5 11 rotate -8 0 0
   cube t2 size 5 5 4 from -2.5 9 11
+  cube t2_fluff size 5.5 4 3 from -2.75 9.5 11.5
   paint tail2 #d4691f
+  paint tail2.t2 bottom #e8d2b0
   mark tail2.t2 top 1 0 3 4 #b8551a
 
-bone tail3 parent tail2 pivot 0 11.5 15
+bone tail3 parent tail2 pivot 0 11.5 15 rotate -10 0 0
   cube t3 size 5 5 3 from -2.5 9 15
   paint tail3 #c45d18
+  paint tail3.t3 bottom #e8d2b0
   mark tail3.t3 top 1 0 3 3 #a84a14
 
-bone tail_band parent tail3 pivot 0 11.5 18
-  cube band size 4 4 2 from -2 9.5 18
+bone tail_band parent tail3 pivot 0 11.5 18 rotate -8 0 0
+  cube band size 4.5 4.5 2 from -2.25 9.25 18
   paint tail_band #5a2a10
 
-bone tail_tip parent tail_band pivot 0 11.5 20
-  cube tip size 3 3 3 from -1.5 10 20
+bone tail_tip parent tail_band pivot 0 11.5 20 rotate -6 0 0
+  cube tip size 3.5 3.5 2 from -1.75 9.75 20
+  cube tip_end size 2 2 1.5 from -1 10.5 22
   paint tail_tip #f2e6d0
 
 # --- Living: Moos wächst an den Seiten herunter, Spross, grüne Leuchtpilze --
 bone moss parent body pivot 0 13.5 -1
   cube shoulder_moss size 5 1 4 from -2.5 14 -6
-  cube shoulder_drape size 1 2.5 3 from 2.5 12 -5.5
+  cube shoulder_drape size 1 1.75 1.5 from 2.5 12 -5.5
+  cube shoulder_drape2 size 1 1 1.5 from 2.5 12.75 -4
   cube hip_moss size 3 1 3 from -1.5 14 4
-  cube hip_drape size 1 2.5 2 from -3.5 12 4.5
+  cube hip_drape size 1 1.75 1.5 from -3.5 12 4.5
+  cube hip_drape2 size 1 1 1 from -3.5 12.75 6
   paint moss #4f8f3a
   mark moss.shoulder_moss top 0 0 1 1 #3a6e2a
   mark moss.shoulder_moss top 3.5 2.5 1 1 #3a6e2a
   mark moss.shoulder_moss top 4 0.5 0.5 0.5 #f4f0c0          # kleine Blüte
   mark moss.shoulder_moss top 0.5 3 0.5 0.5 #f4f0c0
-  mark moss.shoulder_drape +x 0 1.5 3 1 #3a6e2a
-  mark moss.hip_drape -x 0 1.5 2 1 #3a6e2a
+  mark moss.shoulder_drape +x 0 0.75 1.5 1 #3a6e2a
+  mark moss.hip_drape -x 0 0.75 1.5 1 #3a6e2a
 
 bone mushrooms parent moss pivot 0.5 15 5
   cube stem size 1 2 1 from 0.5 15 4.5
@@ -281,8 +288,8 @@ anim sleep length 4 loop
   key back_right_leg rot 4 -70 0 0
   key back_left_leg rot 0 -70 0 0
   key back_left_leg rot 4 -70 0 0
-  key head rot 0 12 25 0
-  key head rot 4 12 25 0
+  key head rot 0 8 20 0
+  key head rot 4 8 20 0
   key tail1 rot 0 -25 45 0
   key tail1 rot 4 -25 45 0
   key tail2 rot 0 0 30 0
@@ -290,3 +297,109 @@ anim sleep length 4 loop
   key tail3 rot 0 0 25 0
   key tail3 rot 4 0 25 0
   swing body scale y 0.02 offset 1
+
+# Rennen: gestreckter Galopp, Schwanz flach nach hinten
+anim run length 0.45 loop
+  swing front_right_leg rot x 40
+  swing front_left_leg rot x 40 phase 0.1
+  swing front_right_lower rot x 25 phase 0.25
+  swing front_left_lower rot x 25 phase 0.35
+  swing back_right_leg rot x 40 phase 0.5
+  swing back_left_leg rot x 40 phase 0.6
+  swing back_right_lower rot x 25 phase 0.75
+  swing back_left_lower rot x 25 phase 0.85
+  swing body rot x 4
+  swing body pos y 0.6 phase 0.25
+  swing head rot x 5 phase 0.5
+  swing tail1 rot x 6 offset -12
+  swing tail2 rot x 6 phase 0.15
+  swing tail3 rot x 6 phase 0.3
+  swing right_ear rot x 4 offset -15
+  swing left_ear rot x 4 offset -15
+
+# Sitzen: Hinterteil runter, Vorderbeine gerade, Schwanz wedelt langsam
+anim sit length 3 loop
+  key body rot 0 30 0 0
+  key body rot 3 30 0 0
+  key body pos 0 0 0.5 0
+  key body pos 3 0 0.5 0
+  key front_right_leg rot 0 -30 0 0
+  key front_right_leg rot 3 -30 0 0
+  key front_left_leg rot 0 -30 0 0
+  key front_left_leg rot 3 -30 0 0
+  key back_right_leg rot 0 45 0 0
+  key back_right_leg rot 3 45 0 0
+  key back_left_leg rot 0 45 0 0
+  key back_left_leg rot 3 45 0 0
+  key back_right_lower rot 0 -85 0 0
+  key back_right_lower rot 3 -85 0 0
+  key back_left_lower rot 0 -85 0 0
+  key back_left_lower rot 3 -85 0 0
+  key back_right_paw rot 0 10 0 0
+  key back_right_paw rot 3 10 0 0
+  key back_left_paw rot 0 10 0 0
+  key back_left_paw rot 3 10 0 0
+  key head rot 0 -25 0 0
+  key head rot 3 -25 0 0
+  key tail1 rot 0 -35 0 0
+  key tail1 rot 3 -35 0 0
+  swing tail2 rot y 12
+  swing tail3 rot y 10 phase 0.1
+  swing right_ear rot z 5
+  swing left_ear rot z -5 phase 0.4
+
+# Schnüffeln: Nase zum Boden, kurze Kopfstösse, Ohren nach vorne
+anim sniff length 2 loop
+  key head rot 0 20 0 0
+  key head rot 0.3 26 -8 0 ease easeInOutSine
+  key head rot 0.6 22 0 0 ease easeInOutSine
+  key head rot 0.9 26 8 0 ease easeInOutSine
+  key head rot 1.4 20 0 0 ease easeInOutSine
+  key head rot 2 20 0 0
+  key jaw rot 0 0 0 0
+  key jaw rot 0.35 4 0 0
+  key jaw rot 0.5 0 0 0
+  key jaw rot 2 0 0 0
+  swing right_ear rot x 8
+  swing left_ear rot x 8 phase 0.2
+  swing tail1 rot y 6
+
+# Strecken: Vorderkörper runter, Hinterteil hoch, dann zurück
+anim stretch length 2
+  key body rot 0 0 0 0
+  key body rot 0.6 -15 0 0 ease easeInOutSine
+  key body rot 1.4 -15 0 0
+  key body rot 2 0 0 0 ease easeInOutSine
+  key body pos 0 0 0 0
+  key body pos 0.6 0 -1 0 ease easeInOutSine
+  key body pos 1.4 0 -1 0
+  key body pos 2 0 0 0 ease easeInOutSine
+  key front_right_leg rot 0 0 0 0
+  key front_right_leg rot 0.6 -45 0 0 ease easeInOutSine
+  key front_right_leg rot 1.4 -45 0 0
+  key front_right_leg rot 2 0 0 0 ease easeInOutSine
+  key front_left_leg rot 0 0 0 0
+  key front_left_leg rot 0.6 -45 0 0 ease easeInOutSine
+  key front_left_leg rot 1.4 -45 0 0
+  key front_left_leg rot 2 0 0 0 ease easeInOutSine
+  key back_right_leg rot 0 0 0 0
+  key back_right_leg rot 0.6 15 0 0 ease easeInOutSine
+  key back_right_leg rot 1.4 15 0 0
+  key back_right_leg rot 2 0 0 0 ease easeInOutSine
+  key back_left_leg rot 0 0 0 0
+  key back_left_leg rot 0.6 15 0 0 ease easeInOutSine
+  key back_left_leg rot 1.4 15 0 0
+  key back_left_leg rot 2 0 0 0 ease easeInOutSine
+  key head rot 0 0 0 0
+  key head rot 0.6 -10 0 0
+  key head rot 0.9 -20 0 0
+  key jaw rot 0 0 0 0
+  key jaw rot 0.7 0 0 0
+  key jaw rot 1 25 0 0 ease easeOutQuad
+  key jaw rot 1.3 0 0 0 ease easeInQuad
+  key jaw rot 2 0 0 0
+  key head rot 2 0 0 0 ease easeInOutSine
+  key tail1 rot 0 0 0 0
+  key tail1 rot 0.6 -20 0 0
+  key tail1 rot 1.4 -20 0 0
+  key tail1 rot 2 0 0 0

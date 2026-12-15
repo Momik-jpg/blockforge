@@ -3,7 +3,18 @@
 
 use std::fmt;
 
-use crate::model::{Channel, LoopMode, Vec3};
+use crate::model::{Channel, Face, LoopMode, Rgb, Vec3};
+
+/// `#rrggbb` (the `#` is optional).
+pub fn parse_color(s: &str, line: usize) -> Result<Rgb, BfError> {
+    let h = s.trim_start_matches('#');
+    let ok = h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit());
+    if !ok {
+        return err(line, format!("Farbe «{s}» ungültig, erwartet z. B. #8a5a2b"));
+    }
+    let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap();
+    Ok([p(0), p(2), p(4)])
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BfError {
@@ -39,6 +50,17 @@ impl Side {
             Side::PosX | Side::NegX => 0,
             Side::PosY | Side::NegY => 1,
             Side::PosZ | Side::NegZ => 2,
+        }
+    }
+
+    pub fn face(self) -> Face {
+        match self {
+            Side::PosX => Face::PosX,
+            Side::NegX => Face::NegX,
+            Side::PosY => Face::PosY,
+            Side::NegY => Face::NegY,
+            Side::PosZ => Face::PosZ,
+            Side::NegZ => Face::NegZ,
         }
     }
 
@@ -93,18 +115,29 @@ pub struct CubeStmt {
     pub pivot: Option<Vec3>,
     pub uv: Option<[f64; 2]>,
     pub mirror: bool,
+    pub color: Option<Rgb>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
     Model(String),
-    Texture(u32, u32),
+    /// width, height, optional existing PNG
+    Texture(u32, u32, Option<String>),
     Bone {
         name: String,
         parent: Option<String>,
         pivot: Vec3,
         rotation: Vec3,
+        color: Option<Rgb>,
     },
+    /// Colour faces of one cube (`cube: Some`) or of every cube in a bone.
+    Paint {
+        bone: String,
+        cube: Option<String>,
+        faces: Vec<Face>,
+        color: Rgb,
+    },
+    Style { noise: Option<f64>, edge: Option<f64> },
     Cube(CubeStmt),
     Mirror { src: String, dst: String },
     UvAuto,
@@ -248,11 +281,29 @@ fn name(t: &mut Toks, what: &str) -> Result<String, BfError> {
     Ok(n.to_string())
 }
 
+/// A comment is a `#` at the start of a word that is followed by a space, another `#`, `-`
+/// or the end of the line. `#8a5a2b` stays, because it is a colour.
+fn strip_comment(line: &str) -> &str {
+    let b = line.as_bytes();
+    for (i, &c) in b.iter().enumerate() {
+        if c != b'#' {
+            continue;
+        }
+        let word_start = i == 0 || b[i - 1].is_ascii_whitespace();
+        let next = b.get(i + 1).copied();
+        let comment_like = matches!(next, None | Some(b' ' | b'\t' | b'#' | b'-' | b'\r'));
+        if word_start && comment_like {
+            return &line[..i];
+        }
+    }
+    line
+}
+
 pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
     let mut out = Vec::new();
     for (i, raw) in src.lines().enumerate() {
         let no = i + 1;
-        let text = raw.split('#').next().unwrap_or("");
+        let text = strip_comment(raw);
         let toks: Vec<&str> = text.split_whitespace().collect();
         if toks.is_empty() {
             continue;
@@ -269,25 +320,73 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 let parsed = s
                     .split_once('x')
                     .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)));
-                match parsed {
-                    Some((w, h)) if w > 0 && h > 0 => Stmt::Texture(w, h),
+                let (w, h) = match parsed {
+                    Some((w, h)) if w > 0 && h > 0 => (w, h),
                     _ => return err(no, format!("Texturgrösse «{s}» ungültig, erwartet z. B. 64x64")),
+                };
+                let file = match t.next() {
+                    None => None,
+                    Some("file") => Some(t.word("Dateiname nach file")?.to_string()),
+                    Some(o) => return err(no, format!("unerwartetes Wort «{o}» (meintest du file?)")),
+                };
+                t.done()?;
+                Stmt::Texture(w, h, file)
+            }
+            "paint" => {
+                let r = t.word("Ziel (bone oder bone.cube)")?;
+                let (bone, cube) = match r.split_once('.') {
+                    Some((b, c)) => (b.to_string(), Some(c.to_string())),
+                    None => (r.to_string(), None),
+                };
+                let mut faces = Vec::new();
+                let mut color = None;
+                while let Some(k) = t.next() {
+                    if k.starts_with('#') {
+                        color = Some(parse_color(k, no)?);
+                        continue;
+                    }
+                    match k {
+                        "all" => faces.extend(Face::ALL),
+                        "sides" => faces.extend([Face::PosX, Face::NegX, Face::PosZ, Face::NegZ]),
+                        other => match Side::parse(other) {
+                            Some(s) => faces.push(s.face()),
+                            None => return err(no, format!("«{other}» ist keine Seite (top bottom front back +x -x +z -z sides all)")),
+                        },
+                    }
                 }
+                let Some(color) = color else { return err(no, "Farbe fehlt, z. B. #8a5a2b") };
+                if faces.is_empty() {
+                    faces.extend(Face::ALL);
+                }
+                Stmt::Paint { bone, cube, faces, color }
+            }
+            "style" => {
+                let (mut noise, mut edge) = (None, None);
+                while let Some(k) = t.next() {
+                    match k {
+                        "noise" => noise = Some(t.num("noise")?.clamp(0.0, 1.0)),
+                        "edge" => edge = Some(t.num("edge")?.clamp(0.0, 1.0)),
+                        o => return err(no, format!("unbekannte style-Option «{o}» (noise, edge)")),
+                    }
+                }
+                Stmt::Style { noise, edge }
             }
             "bone" => {
                 let n = name(&mut t, "Bone-Name")?;
                 let mut parent = None;
                 let mut pivot = [0.0; 3];
                 let mut rotation = [0.0; 3];
+                let mut color = None;
                 while let Some(k) = t.next() {
                     match k {
                         "parent" => parent = Some(name(&mut t, "Parent")?),
                         "pivot" => pivot = t.vec3("pivot")?,
                         "rotate" => rotation = t.vec3("rotate")?,
+                        "color" => color = Some(parse_color(t.word("Farbe")?, no)?),
                         other => return err(no, format!("unbekannte Bone-Option «{other}»")),
                     }
                 }
-                Stmt::Bone { name: n, parent, pivot, rotation }
+                Stmt::Bone { name: n, parent, pivot, rotation, color }
             }
             "cube" => Stmt::Cube(parse_cube(&mut t)?),
             "mirror" => {
@@ -413,6 +512,7 @@ fn parse_cube(t: &mut Toks) -> Result<CubeStmt, BfError> {
         pivot: None,
         uv: None,
         mirror: false,
+        color: None,
     };
     let set_place =|p: Place, place: &mut Option<Place>| -> Result<(), BfError> {
         if place.is_some() {
@@ -449,6 +549,7 @@ fn parse_cube(t: &mut Toks) -> Result<CubeStmt, BfError> {
             "pivot" => c.pivot = Some(t.vec3("pivot")?),
             "uv" => c.uv = Some([t.num("uv")?, t.num("uv")?]),
             "mirror" => c.mirror = true,
+            "color" => c.color = Some(parse_color(t.word("Farbe")?, line)?),
             other => return err(line, format!("unbekannte Würfel-Option «{other}»")),
         }
     }
@@ -480,7 +581,7 @@ mod tests {
         let src = "model m\ntexture 64x32\nbone body pivot 0 12 0 # Rumpf\n  cube torso size 8 12 4 at 0 12 0\n";
         let l = parse(src).unwrap();
         assert_eq!(l.len(), 4);
-        assert_eq!(l[1].stmt, Stmt::Texture(64, 32));
+        assert_eq!(l[1].stmt, Stmt::Texture(64, 32, None));
         match &l[3].stmt {
             Stmt::Cube(c) => {
                 assert_eq!(c.size, [8.0, 12.0, 4.0]);
@@ -544,6 +645,35 @@ mod tests {
         assert!(parse("key a rot 0 1 2").is_err());
         assert!(parse("key a rot 0 1 2 3 ease wobble").unwrap_err().msg.contains("unbekannt"));
         assert!(parse("anim a length 0").is_err());
+    }
+
+    #[test]
+    fn comments_vs_colors() {
+        assert_eq!(strip_comment("bone b # Rumpf"), "bone b ");
+        assert_eq!(strip_comment("# ganze Zeile"), "");
+        assert_eq!(strip_comment("#--- Abschnitt"), "");
+        assert_eq!(strip_comment("paint b top #ff0000 # rot"), "paint b top #ff0000 ");
+        assert_eq!(strip_comment("paint b top #ff0000"), "paint b top #ff0000");
+    }
+
+    #[test]
+    fn colors_and_paint() {
+        let l = parse(
+            "texture 32x32 file skin.png\nbone b color #102030\ncube c size 1 1 1 at 0 0 0 color 8a5a2b\n\
+             paint b.c top front #ffffff\npaint b #000000\nstyle noise 0.1 edge 2",
+        )
+        .unwrap();
+        assert_eq!(l[0].stmt, Stmt::Texture(32, 32, Some("skin.png".into())));
+        assert!(matches!(&l[1].stmt, Stmt::Bone { color: Some([16, 32, 48]), .. }));
+        assert!(matches!(&l[2].stmt, Stmt::Cube(c) if c.color == Some([0x8a, 0x5a, 0x2b])));
+        assert_eq!(
+            l[3].stmt,
+            Stmt::Paint { bone: "b".into(), cube: Some("c".into()), faces: vec![Face::PosY, Face::NegZ], color: [255; 3] }
+        );
+        assert!(matches!(&l[4].stmt, Stmt::Paint { cube: None, faces, .. } if faces.len() == 6));
+        assert_eq!(l[5].stmt, Stmt::Style { noise: Some(0.1), edge: Some(1.0) });
+        assert!(parse("paint b top").unwrap_err().msg.contains("Farbe fehlt"));
+        assert!(parse("bone b color #12").is_err());
     }
 
     #[test]

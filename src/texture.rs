@@ -1,0 +1,364 @@
+//! Textures: paint a box-UV texture from the colours in the `.bf`, load an existing PNG,
+//! a labelled test pattern, and the per-corner UVs the previews need.
+//!
+//! Box-UV layout (formats.md §2.1), Bedrock names -> editor faces:
+//! east = +x (the mob's right), north = -z (front), west = -x, south = +z, up = +y, down = -y.
+//! Inside each rect the image is not mirrored when the face is seen from outside;
+//! for side faces the top texel row is the top of the cube. A mirrored cube swaps east/west
+//! and reverses u (formats.md §2.2).
+
+use std::path::Path;
+
+use crate::model::{Cube, Face, Model, Rgb, Uv};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Texture {
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Texture {
+    pub fn new(w: u32, h: u32) -> Texture {
+        Texture { w, h, rgba: vec![0; (w * h * 4) as usize] }
+    }
+
+    pub fn get(&self, x: i64, y: i64) -> [u8; 4] {
+        let x = x.clamp(0, self.w as i64 - 1) as usize;
+        let y = y.clamp(0, self.h as i64 - 1) as usize;
+        let i = (y * self.w as usize + x) * 4;
+        [self.rgba[i], self.rgba[i + 1], self.rgba[i + 2], self.rgba[i + 3]]
+    }
+
+    fn set(&mut self, x: i64, y: i64, c: [u8; 4]) {
+        if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
+            return;
+        }
+        let i = ((y as usize) * self.w as usize + x as usize) * 4;
+        self.rgba[i..i + 4].copy_from_slice(&c);
+    }
+
+    pub fn write_png(&self, path: &Path) -> anyhow::Result<()> {
+        let file = std::fs::File::create(path)?;
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), self.w, self.h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()?.write_image_data(&self.rgba)?;
+        Ok(())
+    }
+
+    pub fn load_png(path: &Path) -> anyhow::Result<Texture> {
+        let file = std::fs::File::open(path)
+            .map_err(|e| anyhow::anyhow!("Textur {} kann nicht geöffnet werden: {e}", path.display()))?;
+        let mut dec = png::Decoder::new(std::io::BufReader::new(file));
+        dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = dec.read_info()?;
+        let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
+        let info = reader.next_frame(&mut buf)?;
+        let (w, h) = (info.width, info.height);
+        let px = &buf[..info.buffer_size()];
+        let rgba: Vec<u8> = match info.color_type {
+            png::ColorType::Rgba => px.to_vec(),
+            png::ColorType::Rgb => px.chunks(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+            png::ColorType::GrayscaleAlpha => px.chunks(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+            png::ColorType::Grayscale => px.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
+            png::ColorType::Indexed => anyhow::bail!("indizierte PNG nach Expand unerwartet"),
+        };
+        Ok(Texture { w, h, rgba })
+    }
+}
+
+/// Texel rect [u0, v0, width, height] and the axes that run along u and v:
+/// (axis, increases_with_axis).
+struct FaceMap {
+    rect: [f64; 4],
+    u: (usize, bool),
+    v: (usize, bool),
+}
+
+fn face_map(c: &Cube, face: Face) -> Option<FaceMap> {
+    let Uv::Box([u, v]) = c.uv else { return None };
+    let w = c.size[0].floor().max(0.0);
+    let h = c.size[1].floor().max(0.0);
+    let d = c.size[2].floor().max(0.0);
+    let east = [u, v + d, d, h];
+    let west = [u + d + w, v + d, d, h];
+    // mirror: the east rect lands on the -x side and the west rect on +x
+    let (pos_x, neg_x) = if c.mirror { (west, east) } else { (east, west) };
+    Some(match face {
+        Face::PosX => FaceMap { rect: pos_x, u: (2, false), v: (1, false) },
+        Face::NegZ => FaceMap { rect: [u + d, v + d, w, h], u: (0, false), v: (1, false) },
+        Face::NegX => FaceMap { rect: neg_x, u: (2, true), v: (1, false) },
+        Face::PosZ => FaceMap { rect: [u + 2.0 * d + w, v + d, w, h], u: (0, true), v: (1, false) },
+        Face::PosY => FaceMap { rect: [u + d, v, w, d], u: (0, false), v: (2, false) },
+        Face::NegY => FaceMap { rect: [u + d + w, v, w, d], u: (0, false), v: (2, true) },
+    })
+}
+
+/// Texture coordinates (in texels) of the 4 corners of a face, in the order given by `corners`
+/// (corner index bits: 1 = max x, 2 = max y, 4 = max z, like `render::cube_corners`).
+pub fn corner_uvs(c: &Cube, face: Face, corners: [usize; 4]) -> Option<[[f64; 2]; 4]> {
+    let fm = face_map(c, face)?;
+    let t = |k: usize, (axis, pos): (usize, bool), mirror: bool| {
+        let mut t = ((k >> axis) & 1) as f64;
+        if !pos {
+            t = 1.0 - t;
+        }
+        if mirror {
+            t = 1.0 - t;
+        }
+        t
+    };
+    Some(corners.map(|k| {
+        [fm.rect[0] + t(k, fm.u, c.mirror) * fm.rect[2], fm.rect[1] + t(k, fm.v, false) * fm.rect[3]]
+    }))
+}
+
+const PALETTE: [Rgb; 8] = [
+    [120, 190, 205],
+    [230, 220, 120],
+    [235, 165, 95],
+    [215, 110, 110],
+    [130, 160, 215],
+    [170, 135, 205],
+    [130, 200, 130],
+    [215, 150, 190],
+];
+
+/// Colour of one face: painted face > cube/bone colour > palette by bone index.
+pub fn face_color(m: &Model, bone_index: usize, cube: &Cube, face: Face) -> Rgb {
+    let b = &m.bones[bone_index];
+    m.look
+        .cube_paint
+        .get(&(b.name.clone(), cube.name.clone()))
+        .and_then(|p| p[face.index()])
+        .or_else(|| m.look.bone_colors.get(&b.name).copied())
+        .unwrap_or(PALETTE[bone_index % PALETTE.len()])
+}
+
+/// Small deterministic hash for texel noise.
+fn hash(x: i64, y: i64, salt: u64) -> f64 {
+    let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ salt;
+    h ^= h >> 31;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 29;
+    (h % 10_000) as f64 / 10_000.0
+}
+
+fn shade(c: Rgb, f: f64) -> [u8; 4] {
+    let s = |v: u8| (v as f64 * f).round().clamp(0.0, 255.0) as u8;
+    [s(c[0]), s(c[1]), s(c[2]), 255]
+}
+
+/// Paints the box-UV texture from the colours in the model.
+pub fn generate(m: &Model) -> Texture {
+    let mut t = Texture::new(m.tex_w, m.tex_h);
+    // Mirrored cubes share the box UV of their source. The first cube that owns a UV spot paints
+    // it; later cubes with the same spot and size (the mirror copies) must not paint over it.
+    let mut painted: Vec<([u64; 2], [u64; 3])> = Vec::new();
+    for (bi, b) in m.bones.iter().enumerate() {
+        for c in &b.cubes {
+            if let Uv::Box([u, v]) = c.uv {
+                let key = ([u.to_bits(), v.to_bits()], c.size.map(|s| s.floor().to_bits()));
+                if painted.contains(&key) {
+                    continue;
+                }
+                painted.push(key);
+            }
+            for face in Face::ALL {
+                let Some(fm) = face_map(c, face) else { continue };
+                let col = face_color(m, bi, c, face);
+                let [x0, y0, w, h] = fm.rect.map(|v| v as i64);
+                for y in y0..y0 + h {
+                    for x in x0..x0 + w {
+                        let mut f = 1.0 + m.look.noise * (hash(x, y, 7) * 2.0 - 1.0) * 0.5;
+                        let border = x == x0 || y == y0 || x == x0 + w - 1 || y == y0 + h - 1;
+                        if border {
+                            f *= 1.0 - m.look.edge * 0.5;
+                        }
+                        t.set(x, y, shade(col, f));
+                    }
+                }
+            }
+        }
+    }
+    t
+}
+
+/// 3x5 pixel letters for the test pattern: R(echts) L(inks) O(ben) U(nten) V(orne) H(inten).
+fn glyph(face: Face) -> [u8; 5] {
+    match face {
+        Face::PosX => [0b110, 0b101, 0b110, 0b101, 0b101], // R
+        Face::NegX => [0b100, 0b100, 0b100, 0b100, 0b111], // L
+        Face::PosY => [0b111, 0b101, 0b101, 0b101, 0b111], // O
+        Face::NegY => [0b101, 0b101, 0b101, 0b101, 0b111], // U
+        Face::NegZ => [0b101, 0b101, 0b101, 0b101, 0b010], // V
+        Face::PosZ => [0b101, 0b101, 0b111, 0b101, 0b101], // H
+    }
+}
+
+/// Test pattern: every face gets its own colour and its letter (R L O U V H) upright in the
+/// texture. If a letter appears mirrored or upside down on the model, the UV orientation is wrong.
+pub fn debug(m: &Model) -> Texture {
+    let colors: [(Face, Rgb); 6] = [
+        (Face::PosX, [220, 80, 80]),
+        (Face::NegX, [80, 170, 90]),
+        (Face::PosY, [235, 235, 235]),
+        (Face::NegY, [90, 90, 90]),
+        (Face::NegZ, [80, 120, 220]),
+        (Face::PosZ, [230, 190, 70]),
+    ];
+    let mut t = Texture::new(m.tex_w, m.tex_h);
+    let mut painted: Vec<([u64; 2], [u64; 3])> = Vec::new();
+    for b in &m.bones {
+        for c in &b.cubes {
+            // same rule as `generate`: a mirrored copy shares its source's spot and must not repaint it
+            if let Uv::Box([u, v]) = c.uv {
+                let key = ([u.to_bits(), v.to_bits()], c.size.map(|s| s.floor().to_bits()));
+                if painted.contains(&key) {
+                    continue;
+                }
+                painted.push(key);
+            }
+            for (face, col) in colors {
+                let Some(fm) = face_map(c, face) else { continue };
+                let [x0, y0, w, h] = fm.rect.map(|v| v as i64);
+                for y in y0..y0 + h {
+                    for x in x0..x0 + w {
+                        t.set(x, y, [col[0], col[1], col[2], 255]);
+                    }
+                }
+                // letter is laid out for the unmirrored cube; mirrored cubes show it mirrored on purpose
+                if w >= 3 && h >= 5 {
+                    let (gx, gy) = (x0 + (w - 3) / 2, y0 + (h - 5) / 2);
+                    for (row, bits) in glyph(face).iter().enumerate() {
+                        for col_i in 0..3 {
+                            if bits & (0b100 >> col_i) != 0 {
+                                t.set(gx + col_i, gy + row as i64, [20, 20, 20, 255]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    t
+}
+
+/// The texture the previews should use: the PNG from `texture … file …` (relative to `base_dir`)
+/// or a generated one.
+pub fn for_model(m: &Model, base_dir: &Path) -> anyhow::Result<Texture> {
+    match &m.look.file {
+        Some(f) => {
+            let t = Texture::load_png(&base_dir.join(f))?;
+            if (t.w, t.h) != (m.tex_w, m.tex_h) {
+                anyhow::bail!(
+                    "Textur {f} ist {}x{}, im Modell steht texture {}x{}",
+                    t.w,
+                    t.h,
+                    m.tex_w,
+                    m.tex_h
+                );
+            }
+            Ok(t)
+        }
+        None => Ok(generate(m)),
+    }
+}
+
+pub fn to_base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for ch in bytes.chunks(3) {
+        let n = (ch[0] as u32) << 16 | (*ch.get(1).unwrap_or(&0) as u32) << 8 | *ch.get(2).unwrap_or(&0) as u32;
+        s.push(T[(n >> 18) as usize & 63] as char);
+        s.push(T[(n >> 12) as usize & 63] as char);
+        s.push(if ch.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        s.push(if ch.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cube_model(extra: &str) -> Model {
+        crate::compile(&format!("texture 64x64\nbone b\ncube c size 8 12 4 at 0 0 0 uv 0 0\n{extra}")).unwrap()
+    }
+
+    #[test]
+    fn faces_land_in_box_uv_rects() {
+        let m = cube_model("paint b.c +x #ff0000\npaint b.c front #00ff00\npaint b.c top #0000ff");
+        let t = generate(&m);
+        // w=8 h=12 d=4: east (= +x) at (0,4) 4x12, north (front) at (4,4) 8x12, up at (4,0) 8x4
+        assert_eq!(&t.get(1, 6)[..3], &[255, 0, 0]);
+        assert_eq!(&t.get(6, 6)[..3], &[0, 255, 0]);
+        assert_eq!(&t.get(6, 1)[..3], &[0, 0, 255]);
+        // unused corner stays transparent
+        assert_eq!(t.get(1, 1)[3], 0);
+        // nothing outside the footprint 24x16
+        assert_eq!(t.get(30, 5)[3], 0);
+    }
+
+    #[test]
+    fn front_face_corners_follow_outside_view() {
+        let m = cube_model("");
+        let c = &m.bones[0].cubes[0];
+        // front (-z) corners 0 (min x, min y) and 1 (max x, min y): seen from the front,
+        // +x is on the left, so the min-x corner is at the right end of the rect (u = 4 + 8)
+        let uv = corner_uvs(c, Face::NegZ, [0, 1, 3, 2]).unwrap();
+        assert_eq!(uv[0], [12.0, 16.0]); // min x, bottom
+        assert_eq!(uv[1], [4.0, 16.0]); // max x, bottom
+        assert_eq!(uv[2], [4.0, 4.0]); // max x, top
+    }
+
+    #[test]
+    fn mirrored_cube_uses_the_other_side_rect_reversed() {
+        let m = crate::compile("texture 64x64\nbone r\ncube c size 4 4 4 at 6 0 0 uv 0 0\nmirror r -> l").unwrap();
+        let r = &m.bones[0].cubes[0];
+        let l = &m.bones[1].cubes[0];
+        // the right cube's +x face and the mirrored cube's -x face use the same east rect
+        let a = corner_uvs(r, Face::PosX, [1, 3, 7, 5]).unwrap();
+        let b = corner_uvs(l, Face::NegX, [0, 2, 6, 4]).unwrap();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn mirror_copy_does_not_paint_over_the_source() {
+        let m = crate::compile("texture 64x64\nbone r\ncube c size 4 4 4 at 6 0 0\npaint r #ff0000\nmirror r -> l\npaint l #00ff00")
+            .unwrap();
+        let t = generate(&m);
+        let Uv::Box([u, v]) = m.bones[0].cubes[0].uv else { panic!() };
+        // front rect of the shared spot keeps the source colour
+        assert_eq!(&t.get(u as i64 + 5, v as i64 + 5)[..3], &[255, 0, 0]);
+    }
+
+    #[test]
+    fn style_noise_varies_but_stays_close() {
+        let m = cube_model("paint b.c all #808080\nstyle noise 0.2 edge 0");
+        let t = generate(&m);
+        let vals: Vec<u8> = (5..11).map(|x| t.get(x, 8)[0]).collect();
+        assert!(vals.iter().any(|v| *v != vals[0]), "{vals:?}");
+        assert!(vals.iter().all(|v| (*v as i32 - 128).abs() <= 14), "{vals:?}");
+    }
+
+    #[test]
+    fn png_round_trip() {
+        let m = cube_model("paint b.c all #123456");
+        let t = generate(&m);
+        let dir = std::env::temp_dir().join(format!("bf_tex_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("t.png");
+        t.write_png(&p).unwrap();
+        assert_eq!(Texture::load_png(&p).unwrap(), t);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn base64() {
+        assert_eq!(to_base64(b"Man"), "TWFu");
+        assert_eq!(to_base64(b"Ma"), "TWE=");
+        assert_eq!(to_base64(b"M"), "TQ==");
+    }
+}

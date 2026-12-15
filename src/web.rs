@@ -8,11 +8,17 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::model::{Channel, LoopMode, Model};
+use crate::render::FACES;
+use crate::texture::{self, Texture};
 use crate::validate::{self, Diag};
 
 const TEMPLATE: &str = include_str!("viewer.html");
 
-pub fn data_json(m: &Model, diags: &[Diag]) -> Value {
+fn tex_json(t: &Texture) -> Value {
+    json!({ "w": t.w, "h": t.h, "rgba": texture::to_base64(&t.rgba) })
+}
+
+pub fn data_json(m: &Model, diags: &[Diag], tex: Option<&Texture>) -> Value {
     let bones: Vec<Value> = m
         .bones
         .iter()
@@ -24,7 +30,9 @@ pub fn data_json(m: &Model, diags: &[Diag]) -> Value {
                 "rotation": b.rotation,
                 "cubes": b.cubes.iter().map(|c| json!({
                     "from": c.from, "size": c.size, "pivot": c.pivot,
-                    "rotation": c.rotation, "inflate": c.inflate
+                    "rotation": c.rotation, "inflate": c.inflate,
+                    // texel coords per face corner, same face/corner order as the viewer's FACES
+                    "uv": FACES.iter().map(|(f, k)| texture::corner_uvs(c, *f, *k)).collect::<Vec<_>>()
                 })).collect::<Vec<_>>()
             })
         })
@@ -49,6 +57,8 @@ pub fn data_json(m: &Model, diags: &[Diag]) -> Value {
         "name": m.name,
         "bones": bones,
         "animations": anims,
+        "texture": tex.map(tex_json),
+        "uvtest": tex_json(&texture::debug(m)),
         "diags": diags.iter().map(|d| d.to_string()).collect::<Vec<_>>()
     })
 }
@@ -61,18 +71,18 @@ fn page(data: &Value, live: bool) -> String {
         .replacen("/*BF_LIVE*/false", if live { "true" } else { "false" }, 1)
 }
 
-pub fn static_page(m: &Model, diags: &[Diag]) -> String {
-    page(&data_json(m, diags), false)
+pub fn static_page(m: &Model, diags: &[Diag], tex: Option<&Texture>) -> String {
+    page(&data_json(m, diags, tex), false)
 }
 
 fn current(path: &Path) -> Value {
-    match crate::load(path) {
-        Ok(m) => {
-            let d = validate::check(&m);
-            data_json(&m, &d)
-        }
-        Err(e) => json!({ "error": format!("{e:#}") }),
-    }
+    let load = || -> anyhow::Result<Value> {
+        let m = crate::load(path)?;
+        let d = validate::check(&m);
+        let tex = texture::for_model(&m, path.parent().unwrap_or(Path::new(".")))?;
+        Ok(data_json(&m, &d, Some(&tex)))
+    };
+    load().unwrap_or_else(|e| json!({ "error": format!("{e:#}") }))
 }
 
 /// Serves the live viewer on 127.0.0.1 only. Runs until the process is stopped (Ctrl+C).
@@ -99,7 +109,7 @@ pub fn serve(path: &Path, port: u16) -> anyhow::Result<()> {
                 let d = current(path);
                 let body = if d.get("error").is_some() {
                     // still show the page; the poll will display the error
-                    page(&json!({"name": "Fehler", "bones": [], "animations": [], "diags": [d["error"].as_str().unwrap_or("")]}), true)
+                    page(&json!({"name": "Fehler", "bones": [], "animations": [], "texture": null, "uvtest": null, "diags": [d["error"].as_str().unwrap_or("")]}), true)
                 } else {
                     page(&d, true)
                 };
@@ -124,7 +134,7 @@ mod tests {
     #[test]
     fn page_embeds_model_and_escapes_script_end() {
         let m = crate::compile("model x\nbone b\ncube c size 1 1 1 at 0 0 0\nanim a length 1\nevent 0 </script>").unwrap();
-        let html = static_page(&m, &[]);
+        let html = static_page(&m, &[], None);
         assert!(html.contains("\"name\":\"x\""));
         assert!(!html.contains("/*BF_DATA*/null"));
         assert!(html.contains("const LIVE = false"));
@@ -135,7 +145,7 @@ mod tests {
     #[test]
     fn data_contains_animation_tracks() {
         let m = crate::compile("model x\nbone b\ncube c size 1 1 1 at 0 0 0\nanim walk length 1 loop\nswing b rot x 20").unwrap();
-        let d = data_json(&m, &[]);
+        let d = data_json(&m, &[], None);
         assert_eq!(d["animations"][0]["loop"], json!("loop"));
         assert_eq!(d["animations"][0]["tracks"][0]["keys"].as_array().unwrap().len(), 9);
     }

@@ -44,9 +44,9 @@ anim idle length 3 loop
 
 anim wave length 1.5 hold
   key right_arm rot 0 0 0 0
-  key right_arm rot 0.4 160 0 -20 ease easeOutBack
-  key right_arm rot 0.75 160 0 20 ease easeInOutSine
-  key right_arm rot 1.1 160 0 -20 ease easeInOutSine
-  key right_arm rot 1.5 160 0 0 ease easeInOutSine
+  key right_arm rot 0.4 160 0 -15 ease easeOutBack
+  key right_arm rot 0.75 160 0 -40 ease easeInOutSine   # nach aussen winken, nicht in den Kopf
+  key right_arm rot 1.1 160 0 -15 ease easeInOutSine
+  key right_arm rot 1.5 160 0 -25 ease easeInOutSine
   key head rot 0 0 0 0
   key head rot 0.4 0 -15 8 ease easeOutSine

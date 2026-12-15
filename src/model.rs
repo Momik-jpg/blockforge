@@ -108,7 +108,15 @@ pub struct Animation {
     pub sounds: Vec<(f64, String)>,
     /// (time, instruction text) – GeckoLib custom instruction keyframes.
     pub events: Vec<(f64, String)>,
+    /// Full JSON key if it is not `animation.<model>.<name>` (kept on import so mod code still finds it)
+    pub json_key: Option<String>,
     pub line: Option<usize>,
+}
+
+impl Animation {
+    pub fn key(&self, model: &str) -> String {
+        self.json_key.clone().unwrap_or_else(|| format!("animation.{model}.{}", self.name))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -118,8 +126,17 @@ pub struct Bone {
     pub pivot: Vec3,
     pub rotation: Vec3,
     pub cubes: Vec<Cube>,
+    /// Named points for particles, held items etc. (editor space)
+    pub locators: Vec<Locator>,
     /// Source line in the `.bf` file, if known.
     pub line: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Locator {
+    pub name: String,
+    pub offset: Vec3,
+    pub rotation: Option<Vec3>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -145,9 +162,38 @@ pub enum Uv {
     Box([f64; 2]),
     /// Shares the box UV of another cube (bone name, cube name), e.g. a mirrored limb.
     SharedWith(String, String),
-    /// Per-face UV from an imported file; blockforge does not edit it.
-    PerFace,
+    /// Per-face UV exactly as in the Bedrock file. Faces that are missing are not drawn.
+    PerFace(Vec<FaceUv>),
 }
+
+/// One face of a per-face UV cube, in Bedrock terms (kept 1:1 so export round-trips).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceUv {
+    /// north, south, east, west, up, down
+    pub name: String,
+    pub uv: [f64; 2],
+    /// may be negative (flipped)
+    pub size: [f64; 2],
+    /// 0, 90, 180, 270
+    pub rotation: i64,
+}
+
+impl FaceUv {
+    /// Editor face for a Bedrock face name (east = +x like box UV, see texture.rs).
+    pub fn face(&self) -> Option<Face> {
+        Some(match self.name.as_str() {
+            "east" => Face::PosX,
+            "west" => Face::NegX,
+            "up" => Face::PosY,
+            "down" => Face::NegY,
+            "south" => Face::PosZ,
+            "north" => Face::NegZ,
+            _ => return None,
+        })
+    }
+}
+
+pub const BEDROCK_FACES: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 
 impl Cube {
     pub fn to(&self) -> Vec3 {

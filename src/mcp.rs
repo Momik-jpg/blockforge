@@ -206,7 +206,7 @@ fn model(root: &Path, args: &Value) -> anyhow::Result<(Model, PathBuf, Option<Pa
     }
 }
 
-fn diags_json(m: &Model) -> (Value, String) {
+pub fn diags_json(m: &Model) -> (Value, String) {
     let d = validate::check(m);
     let list: Vec<Value> = d
         .iter()
@@ -326,7 +326,7 @@ fn call_inner(root: &Path, name: &str, args: &Value) -> anyhow::Result<Value> {
     }
 }
 
-fn info_json(m: &Model) -> Value {
+pub fn info_json(m: &Model) -> Value {
     let bones: Vec<Value> = m
         .bones
         .iter()

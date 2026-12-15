@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::model::{Channel, Face, LoopMode, Rgb, Vec3};
+use crate::model::{Channel, Face, FaceUv, LoopMode, Rgb, Vec3};
 
 /// `#rrggbb` (the `#` is optional).
 pub fn parse_color(s: &str, line: usize) -> Result<Rgb, BfError> {
@@ -116,6 +116,8 @@ pub struct CubeStmt {
     pub uv: Option<[f64; 2]>,
     pub mirror: bool,
     pub color: Option<Rgb>,
+    /// per-face UV (Bedrock face names); empty = box UV
+    pub faces: Vec<FaceUv>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -141,10 +143,14 @@ pub enum Stmt {
     Cube(CubeStmt),
     Mirror { src: String, dst: String },
     UvAuto,
+    /// Named point in the last bone (editor space)
+    Locator { name: String, offset: Vec3, rotation: Option<Vec3> },
     Anim {
         name: String,
         length: f64,
         loop_mode: LoopMode,
+        /// full JSON key, if not animation.<model>.<name>
+        key: Option<String>,
     },
     Key {
         bone: String,
@@ -266,8 +272,8 @@ impl<'a> Toks<'a> {
 
 fn valid_name(s: &str) -> bool {
     !s.is_empty()
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && !s.chars().next().unwrap().is_ascii_digit()
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
 }
 
 fn name(t: &mut Toks, what: &str) -> Result<String, BfError> {
@@ -275,7 +281,7 @@ fn name(t: &mut Toks, what: &str) -> Result<String, BfError> {
     if !valid_name(n) {
         return err(
             t.line,
-            format!("{what} «{n}» ist ungültig (nur Buchstaben, Ziffern, _; nicht mit Ziffer beginnen)"),
+            format!("{what} «{n}» ist ungültig (nur Buchstaben, Ziffern, _ und -; mit Buchstabe oder _ beginnen)"),
         );
     }
     Ok(n.to_string())
@@ -331,6 +337,17 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 };
                 t.done()?;
                 Stmt::Texture(w, h, file)
+            }
+            "locator" => {
+                let n = t.word("Locator-Name")?.to_string();
+                let offset = t.vec3("Position")?;
+                let rotation = match t.next() {
+                    None => None,
+                    Some("rot") => Some(t.vec3("rot")?),
+                    Some(o) => return err(no, format!("unerwartetes Wort «{o}» (rot x y z?)")),
+                };
+                t.done()?;
+                Stmt::Locator { name: n, offset, rotation }
             }
             "paint" => {
                 let r = t.word("Ziel (bone oder bone.cube)")?;
@@ -417,14 +434,18 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 if length <= 0.0 {
                     return err(no, "length muss grösser als 0 sein");
                 }
-                let loop_mode = match t.next() {
-                    None | Some("once") => LoopMode::Once,
-                    Some("loop") => LoopMode::Loop,
-                    Some("hold") => LoopMode::Hold,
-                    Some(o) => return err(no, format!("«{o}»: erlaubt sind loop, once, hold")),
-                };
-                t.done()?;
-                Stmt::Anim { name: n, length, loop_mode }
+                let mut loop_mode = LoopMode::Once;
+                let mut key = None;
+                while let Some(k) = t.next() {
+                    match k {
+                        "once" => loop_mode = LoopMode::Once,
+                        "loop" => loop_mode = LoopMode::Loop,
+                        "hold" => loop_mode = LoopMode::Hold,
+                        "key" => key = Some(t.word("voller Animationsname nach key")?.to_string()),
+                        o => return err(no, format!("«{o}»: erlaubt sind loop, once, hold, key <name>")),
+                    }
+                }
+                Stmt::Anim { name: n, length, loop_mode, key }
             }
             "key" => {
                 let bone = name(&mut t, "Bone")?;
@@ -513,6 +534,7 @@ fn parse_cube(t: &mut Toks) -> Result<CubeStmt, BfError> {
         uv: None,
         mirror: false,
         color: None,
+        faces: Vec::new(),
     };
     let set_place =|p: Place, place: &mut Option<Place>| -> Result<(), BfError> {
         if place.is_some() {
@@ -550,6 +572,27 @@ fn parse_cube(t: &mut Toks) -> Result<CubeStmt, BfError> {
             "uv" => c.uv = Some([t.num("uv")?, t.num("uv")?]),
             "mirror" => c.mirror = true,
             "color" => c.color = Some(parse_color(t.word("Farbe")?, line)?),
+            "face" => {
+                let n = t.word("Seite (north south east west up down)")?;
+                if !crate::model::BEDROCK_FACES.contains(&n) {
+                    return err(line, format!("face «{n}»: erlaubt sind north south east west up down"));
+                }
+                if c.faces.iter().any(|f| f.name == n) {
+                    return err(line, format!("face {n} doppelt"));
+                }
+                let uv = [t.num("u")?, t.num("v")?];
+                let size = [t.num("Breite")?, t.num("Höhe")?];
+                let mut rotation = 0;
+                if t.peek() == Some("rot") {
+                    t.next();
+                    let r = t.num("rot")?;
+                    if r.rem_euclid(90.0) != 0.0 {
+                        return err(line, "rot nur in 90°-Schritten");
+                    }
+                    rotation = r as i64;
+                }
+                c.faces.push(FaceUv { name: n.to_string(), uv, size, rotation });
+            }
             other => return err(line, format!("unbekannte Würfel-Option «{other}»")),
         }
     }
@@ -628,7 +671,7 @@ mod tests {
              swing right_arm rot x 30 phase 0.5\nsound 0.5 mod:step\nevent 0.25 spawn smoke",
         )
         .unwrap();
-        assert_eq!(l[0].stmt, Stmt::Anim { name: "walk".into(), length: 1.0, loop_mode: LoopMode::Loop });
+        assert_eq!(l[0].stmt, Stmt::Anim { name: "walk".into(), length: 1.0, loop_mode: LoopMode::Loop, key: None });
         match &l[1].stmt {
             Stmt::Key { ease, value, .. } => {
                 assert_eq!(ease, "easeInOutSine");

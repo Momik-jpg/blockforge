@@ -4,14 +4,14 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::model::{Bone, Cube, Model, Uv, Vec3};
+use crate::model::{Bone, Cube, FaceUv, Locator, Model, Uv, Vec3, BEDROCK_FACES};
 
 fn num(v: f64) -> Value {
     let v = if v == 0.0 { 0.0 } else { v }; // no "-0"
     if v.fract() == 0.0 && v.abs() < 1e15 {
         json!(v as i64)
     } else {
-        json!((v * 10000.0).round() / 10000.0)
+        json!((v * 1_000_000.0).round() / 1_000_000.0)
     }
 }
 
@@ -69,6 +69,18 @@ fn bone_json(b: &Bone) -> Value {
     if !b.cubes.is_empty() {
         o.insert("cubes".into(), Value::Array(b.cubes.iter().map(cube_json).collect()));
     }
+    if !b.locators.is_empty() {
+        let mut ls = Map::new();
+        for l in &b.locators {
+            let v = match l.rotation {
+                // object form needs both keys (formats.md §1.2)
+                Some(r) => json!({ "offset": vec(flip_pos(l.offset)), "rotation": vec(flip_rot(r)) }),
+                None => vec(flip_pos(l.offset)),
+            };
+            ls.insert(l.name.clone(), v);
+        }
+        o.insert("locators".into(), Value::Object(ls));
+    }
     Value::Object(o)
 }
 
@@ -96,8 +108,21 @@ fn cube_json(c: &Cube) -> Value {
         Uv::Box([u, v]) => {
             o.insert("uv".into(), json!([num(*u), num(*v)]));
         }
-        // per-face/unassigned UVs are not produced by blockforge's own pipeline
-        _ => {}
+        Uv::PerFace(faces) => {
+            let mut m = Map::new();
+            for f in faces {
+                let mut e = Map::new();
+                e.insert("uv".into(), json!([num(f.uv[0]), num(f.uv[1])]));
+                // always written: GeckoLib 5 may fail without it (formats.md §2.3)
+                e.insert("uv_size".into(), json!([num(f.size[0]), num(f.size[1])]));
+                if f.rotation != 0 {
+                    e.insert("uv_rotation".into(), json!(f.rotation));
+                }
+                m.insert(f.name.clone(), Value::Object(e));
+            }
+            o.insert("uv".into(), Value::Object(m));
+        }
+        Uv::Auto | Uv::SharedWith(..) => {}
     }
     Value::Object(o)
 }
@@ -198,13 +223,33 @@ pub fn from_json(v: &Value) -> Result<Model, String> {
             let rotation = flip_rot(read_vec(c.get("rotation")).map_err(|e| format!("{bname}: {e}"))?);
             let pivot = match c.get("pivot") {
                 Some(p) => Some(flip_pos(read_vec(Some(p)).map_err(|e| format!("{bname}: {e}"))?)),
+                // GeckoLib rotates around [0,0,0] when the pivot is missing (formats.md §1.4)
+                None if rotation.iter().any(|v| *v != 0.0) => Some([0.0; 3]),
                 None => None,
             };
             let uv = match c.get("uv") {
                 Some(Value::Array(a)) if a.len() == 2 => {
                     Uv::Box([a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0)])
                 }
-                Some(Value::Object(_)) => Uv::PerFace,
+                Some(Value::Object(faces)) => {
+                    let mut list = Vec::new();
+                    for name in BEDROCK_FACES {
+                        let Some(f) = faces.get(name) else { continue };
+                        let pair = |k: &str| -> [f64; 2] {
+                            f.get(k)
+                                .and_then(|x| x.as_array())
+                                .map(|a| [a.first().and_then(|v| v.as_f64()).unwrap_or(0.0), a.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0)])
+                                .unwrap_or([0.0; 2])
+                        };
+                        list.push(FaceUv {
+                            name: name.to_string(),
+                            uv: pair("uv"),
+                            size: pair("uv_size"),
+                            rotation: f.get("uv_rotation").and_then(|x| x.as_i64()).unwrap_or(0),
+                        });
+                    }
+                    Uv::PerFace(list)
+                }
                 _ => Uv::Box([0.0, 0.0]),
             };
             cubes.push(Cube {
@@ -219,12 +264,23 @@ pub fn from_json(v: &Value) -> Result<Model, String> {
                 line: None,
             });
         }
+        let mut locators = Vec::new();
+        if let Some(Value::Object(ls)) = b.get("locators") {
+            for (name, l) in ls {
+                let (offset, rot) = match l {
+                    Value::Object(o) => (read_vec(o.get("offset"))?, Some(flip_rot(read_vec(o.get("rotation"))?))),
+                    other => (read_vec(Some(other))?, None),
+                };
+                locators.push(Locator { name: name.clone(), offset: flip_pos(offset), rotation: rot });
+            }
+        }
         m.bones.push(Bone {
             name: bname.clone(),
             parent: b.get("parent").and_then(|p| p.as_str()).map(String::from),
             pivot: flip_pos(read_vec(b.get("pivot")).map_err(|e| format!("{bname}: {e}"))?),
             rotation: flip_rot(read_vec(b.get("rotation")).map_err(|e| format!("{bname}: {e}"))?),
             cubes,
+            locators,
             line: None,
         });
     }

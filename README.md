@@ -23,6 +23,29 @@ cargo build --release
   - `--pose bone=x,y,z` dreht einen Bone zusätzlich, wie eine Animation (Grad, Blockbench-Werte). Beispiel: `--pose right_arm=90,0,0` hebt den Arm nach vorne, `-90` nach hinten.
   - Jeder Bone bekommt eine eigene Farbe. Texturen zeigt die Vorschau noch nicht.
 
+## Schnellstart
+
+```powershell
+.\target\release\blockforge.exe new                       # Vorlagen anzeigen
+.\target\release\blockforge.exe new quadruped wolf        # wolf.bf aus der Vierbeiner-Vorlage
+.\target\release\blockforge.exe serve wolf.bf             # live im Browser ansehen
+.\target\release\blockforge.exe build wolf.bf             # .geo.json, .animation.json, .png
+```
+
+Vorlagen: `biped` (Zweibeiner), `quadruped` (Vierbeiner), `flyer` (Flieger), `spider` (Spinne, 8 Beine), `slime` (Schleim). Alle haben Farben und Animationen und bestehen `check` ohne Warnung.
+
+## Bestehende Modelle importieren
+
+```powershell
+.\target\release\blockforge.exe import pfad\zu\mob.geo.json
+```
+
+- Wandelt eine `.geo.json` in eine `.bf` um.
+- Sucht die `.animation.json` und die Textur automatisch daneben oder in den üblichen GeckoLib-Ordnern. Mit `--anim` und `--texture` kannst du sie selbst angeben.
+- Danach prüft blockforge, ob die `.bf` wieder genau dieselbe Geometrie und dieselben Animationen ergibt. Getestet mit allen 742 `.geo.json` im UMR-Ordner: alle identisch.
+- Was die `.bf` nicht kann, steht als `# Hinweis` oben in der Datei: Molang-Ausdrücke, Partikel, Easing-Argumente. Diese Teile werden weggelassen.
+- Per-Face-UV (`face north u v b h [rot r]`), Locators (`locator name x y z [rot x y z]`) und volle Animationsnamen (`anim walk length 1 loop key animation.x.walk`) bleiben erhalten.
+
 ## Sprache `.bf`
 
 Koordinaten sind wie in Blockbench: Pixel, Y zeigt nach oben, `front` ist −z. `#` leitet einen Kommentar ein.
@@ -141,6 +164,10 @@ Hinweis: Solange der Server läuft, ist die `.exe` gesperrt. Vor `cargo build --
 | `side-name` | Warnung | Bone mit «right» oder «left» im Namen liegt auf der falschen Seite |
 | `anim-bone` | Fehler | Animation bewegt einen Bone, den es nicht gibt |
 | `anim-empty`, `anim-scale` | Warnung | Leere Animation, oder Scale 0 lässt einen Bone verschwinden |
+| `anim-clip` | Warnung | In einer Animation steckt ein Würfel in einem anderen: mehr als 1 px zwischen unverbundenen Teilen, mehr als 2,5 px an Gelenken. Überlappungen, die schon in der Ruhepose bestehen, gelten als Absicht. |
+| `anim-ground` | Warnung | Ein Teil geht in einer Animation mehr als 1 px unter den Boden (nur bei Modellen, die auf dem Boden stehen) |
+
+`check --json` und `info --json` geben die Ergebnisse als JSON aus.
 
 Warnungen sind Hinweise und nicht immer Fehler. Ein Item-Bone kann zum Beispiel absichtlich einen Drehpunkt neben dem Modell haben.
 

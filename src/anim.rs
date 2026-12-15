@@ -154,7 +154,7 @@ pub fn pose_at(a: &Animation, t: f64) -> Pose {
 }
 
 fn num(v: f64) -> Value {
-    let v = (v * 10000.0).round() / 10000.0 + 0.0;
+    let v = (v * 1_000_000.0).round() / 1_000_000.0 + 0.0;
     if v.fract() == 0.0 { json!(v as i64) } else { json!(v) }
 }
 
@@ -218,7 +218,7 @@ pub fn to_json(m: &Model) -> Value {
             let s: Map<String, Value> = a.events.iter().map(|(t, x)| (time_key(*t), json!(x))).collect();
             o.insert("timeline".into(), Value::Object(s));
         }
-        anims.insert(format!("animation.{}.{}", m.name, a.name), Value::Object(o));
+        anims.insert(a.key(&m.name), Value::Object(o));
     }
     json!({ "format_version": "1.8.0", "animations": anims })
 }

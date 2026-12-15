@@ -2,6 +2,8 @@
 
 pub mod anim;
 pub mod build;
+pub mod collide;
+pub mod import;
 pub mod export {
     pub mod geo;
 }
@@ -10,6 +12,7 @@ pub mod mcp;
 pub mod model;
 pub mod parse;
 pub mod render;
+pub mod templates;
 pub mod texture;
 pub mod uv;
 pub mod validate;

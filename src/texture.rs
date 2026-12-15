@@ -39,11 +39,7 @@ impl Texture {
     }
 
     pub fn write_png(&self, path: &Path) -> anyhow::Result<()> {
-        let file = std::fs::File::create(path)?;
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), self.w, self.h);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.write_header()?.write_image_data(&self.rgba)?;
+        std::fs::write(path, encode_png(self)?)?;
         Ok(())
     }
 
@@ -308,6 +304,17 @@ pub fn for_model(m: &Model, base_dir: &Path) -> anyhow::Result<Texture> {
         }
         None => Ok(generate(m)),
     }
+}
+
+pub fn encode_png(t: &Texture) -> anyhow::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut buf, t.w, t.h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()?.write_image_data(&t.rgba)?;
+    }
+    Ok(buf)
 }
 
 pub fn to_base64(bytes: &[u8]) -> String {

@@ -5,6 +5,7 @@ pub mod build;
 pub mod collide;
 pub mod import;
 pub mod export {
+    pub mod bbmodel;
     pub mod geo;
 }
 pub mod layout;

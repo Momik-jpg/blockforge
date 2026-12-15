@@ -34,6 +34,18 @@ cargo build --release
 
 Vorlagen: `biped` (Zweibeiner), `quadruped` (Vierbeiner), `flyer` (Flieger), `spider` (Spinne, 8 Beine), `slime` (Schleim). Alle haben Farben und Animationen und bestehen `check` ohne Warnung.
 
+## In Blockbench weiterbearbeiten
+
+```powershell
+.\target\release\blockforge.exe bbmodel wolf.bf
+```
+
+Das schreibt `wolf.bbmodel` im Format «GeckoLib Animated Model» (braucht das GeckoLib-Plugin in Blockbench). Bones, Würfel, Textur (eingebettet) und Animationen kommen mit, auch Easing und Locators.
+
+Geprüft mit Blockbench 5.2 und GeckoLib-Plugin: Die Datei öffnet sich, und Blockbench exportiert daraus genau dieselbe `.geo.json` wie blockforge. Die Animationen sind in Blockbench noch nicht einzeln angeschaut.
+
+Zurück von Blockbench zu blockforge geht über `import` mit der `.geo.json`, die Blockbench exportiert.
+
 ## Bestehende Modelle importieren
 
 ```powershell

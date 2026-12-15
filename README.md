@@ -98,6 +98,8 @@ blockforge malt die Textur selbst aus den Farben in der `.bf`. `build` schreibt 
 | `bone <name> … color #rrggbb` | Grundfarbe aller Würfel des Bones |
 | `cube … color #rrggbb` | Farbe eines Würfels |
 | `paint <bone>[.<cube>] [seiten…] #rrggbb` | Seiten bemalen: `top bottom front back +x -x sides all` (ohne Seite = alle) |
+| `mark <bone>.<cube> <seite> u v b h #rrggbb [glow]` | Kleines Detail auf eine Fläche malen (Augen, Streifen, Innenohr). u/v vom oberen linken Rand, wie von aussen gesehen |
+| `style fur 0.6 shade 0.35 density 2` | Fell-Strähnen, Licht von oben, doppelt feine Textur |
 | `style noise 0.12 edge 0.3` | Pixel-Rauschen und dunklerer Rand, damit es nach Minecraft aussieht |
 | `texture 64x64 file skin.png` | Eigene Textur verwenden statt malen (Pfad relativ zur `.bf`) |
 
@@ -177,6 +179,9 @@ Hinweis: Solange der Server läuft, ist die `.exe` gesperrt. Vor `cargo build --
 | `anim-bone` | Fehler | Animation bewegt einen Bone, den es nicht gibt |
 | `anim-empty`, `anim-scale` | Warnung | Leere Animation, oder Scale 0 lässt einen Bone verschwinden |
 | `anim-clip` | Warnung | In einer Animation steckt ein Würfel in einem anderen: mehr als 1 px zwischen unverbundenen Teilen, mehr als 2,5 px an Gelenken. Überlappungen, die schon in der Ruhepose bestehen, gelten als Absicht. |
+| `gap` / `anim-gap` | Warnung | An einem Gelenk (Pivot auf der Kontaktfläche) öffnet sich in der Ruhepose oder in einer Animation eine Lücke |
+| `anim-poke` | Warnung | Eine Ecke, die in der Ruhepose im Körper versteckt ist, sticht in einer Animation mehr als 0,5 px heraus. Abhilfe: tiefer einstecken, schmaler machen, Pivot tiefer setzen oder Winkel verkleinern |
+| `coplanar` | Warnung | Zwei Würfel haben eine Fläche in derselben Ebene und gleicher Richtung: Das flackert im Spiel. Einen Würfel 0,25 px verschieben |
 | `anim-ground` | Warnung | Ein Teil geht in einer Animation mehr als 1 px unter den Boden (nur bei Modellen, die auf dem Boden stehen) |
 
 `check --json` und `info --json` geben die Ergebnisse als JSON aus.

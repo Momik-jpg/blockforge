@@ -862,6 +862,43 @@
 						}
 					}
 				},
+				"mushrooms": {
+					"rotation": {
+						"0.0": [0, 0, 0],
+						"0.375": {
+							"vector": [0, 0, -2.828],
+							"easing": "catmullrom"
+						},
+						"0.75": {
+							"vector": [0, 0, -4],
+							"easing": "catmullrom"
+						},
+						"1.125": {
+							"vector": [0, 0, -2.828],
+							"easing": "catmullrom"
+						},
+						"1.5": {
+							"vector": [0, 0, 0],
+							"easing": "catmullrom"
+						},
+						"1.875": {
+							"vector": [0, 0, 2.828],
+							"easing": "catmullrom"
+						},
+						"2.25": {
+							"vector": [0, 0, 4],
+							"easing": "catmullrom"
+						},
+						"2.625": {
+							"vector": [0, 0, 2.828],
+							"easing": "catmullrom"
+						},
+						"3.0": {
+							"vector": [0, 0, 0],
+							"easing": "catmullrom"
+						}
+					}
+				},
 				"body": {
 					"scale": {
 						"0.0": [1, 1, 1],

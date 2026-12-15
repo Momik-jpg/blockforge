@@ -4,22 +4,25 @@
 
 model living_fox
 texture 64x64
-style noise 0.14 edge 0.25 shade 0.35 density 2
+style noise 0.1 edge 0.2 shade 0.35 density 2 fur 0.6
 
 # --- Rumpf -------------------------------------------------------------
 bone body pivot 0 9 0
   cube chest size 6 6 5 from -3 6.5 -7
-  cube belly size 5 5 5 from -2.5 7 -2
+  cube belly size 5 5.5 5 from -2.5 7 -2
   cube fluff size 4 3 1 from -2 6 -7.5
   paint body #d4691f
   paint body.fluff #f2e6d0
   paint body.chest bottom #f2e6d0
   paint body.belly bottom #f2e6d0
+  mark body.chest top 2 0 2 5 #a84a14       # dunkler Rückenstreifen
+  mark body.belly top 1.5 0 2 5 #a84a14
 
 bone hips parent body pivot 0 10 3
   cube hips size 6 6 5 from -3 6.5 3
   paint hips #d4691f
   paint hips.hips bottom #f2e6d0
+  mark hips.hips top 2 0 2 5 #a84a14
 
 # --- Kopf --------------------------------------------------------------
 bone head parent body pivot 0 11.5 -7
@@ -29,17 +32,19 @@ bone head parent body pivot 0 11.5 -7
   cube left_cheek size 1 2 3 from -4 10 -12
   cube snout size 3 2 4 from -1.5 10 -17
   cube nose size 2 1 1 from -1 11 -17.5
-  cube right_eye size 1 1 1 from 1.5 13 -13.5
-  cube left_eye size 1 1 1 from -2.5 13 -13.5
   paint head #d4691f
   paint head.right_cheek #f2e6d0
   paint head.left_cheek #f2e6d0
   paint head.snout #f2e6d0
-  paint head.snout top #d4691f
   paint head.nose #141010
   paint head.neck front bottom #f2e6d0
-  paint head.right_eye #b8ff4a glow
-  paint head.left_eye #b8ff4a glow
+  # Augen flach in die Textur gemalt (leuchten), mit dunkler Pupille innen
+  mark head.skull front 0.5 1.5 1.5 1 #b8ff4a glow
+  mark head.skull front 1.5 1.5 0.5 1 #10140a
+  mark head.skull front 4 1.5 1.5 1 #b8ff4a glow
+  mark head.skull front 4 1.5 0.5 1 #10140a
+  mark head.skull front 1 2.5 0.5 1.5 #8a3a10      # Tränenstreifen
+  mark head.skull front 4.5 2.5 0.5 1.5 #8a3a10
 
 bone jaw parent head pivot 0 10 -13
   cube jaw size 3 1 3 from -1.5 9 -16
@@ -50,25 +55,26 @@ bone right_ear parent head pivot 2 15 -10
   cube mid size 2 1 1 from 1 16 -10.5
   cube tip size 1 1 1 from 1.5 17 -10.5
   paint right_ear #d4691f
-  paint right_ear.mid front #f2e6d0
+  mark right_ear.base front 1 0 1 1 #f2e6d0        # Innenohr
+  mark right_ear.mid front 0.5 0 1 1 #f2e6d0
   paint right_ear.tip #1f1612
 mirror right_ear -> left_ear
 
 # --- Schwanz: 4 Glieder, Wurzel steckt in der Hüfte (keine Lücke) ---------
-bone tail1 parent hips pivot 0 11 7.5 rotate 30 0 0
-  cube t1 size 3 3 4 from -1.5 9.5 6.5
+bone tail1 parent hips pivot 0 12 8 rotate 30 0 0
+  cube t1 size 3 3 4 from -1.5 9 7
   paint tail1 #d4691f
 
-bone tail2 parent tail1 pivot 0 11 10 rotate -8 0 0
-  cube t2 size 4 4 4 from -2 9 9.5
+bone tail2 parent tail1 pivot 0 10.5 11
+  cube t2 size 4 4 4 from -2 8.5 11
   paint tail2 #d4691f
 
-bone tail3 parent tail2 pivot 0 11 13 rotate -8 0 0
-  cube t3 size 4 4 3 from -2 9 13
+bone tail3 parent tail2 pivot 0 10.5 15
+  cube t3 size 4 4 3 from -2 8.5 15
   paint tail3 #c45d18
 
-bone tail_tip parent tail3 pivot 0 11 15.5 rotate -6 0 0
-  cube tip size 3 3 3 from -1.5 9.5 15.5
+bone tail_tip parent tail3 pivot 0 10.5 18
+  cube tip size 3 3 3 from -1.5 9 18
   paint tail_tip #f2e6d0
 
 # --- Living: Moos, Spross, Leuchtpilz -----------------------------------

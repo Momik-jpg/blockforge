@@ -177,7 +177,10 @@ let zbuf = null, fbuf = null, cbuf = null;
 let textures = { tex: null, uvtest: null };
 function decodeTex(t) {
   if (!t) return null; const bin = atob(t.rgba), data = new Uint8Array(bin.length);
-  for (let i=0; i<bin.length; i++) data[i] = bin.charCodeAt(i); return { w: t.w, h: t.h, data }; }
+  for (let i=0; i<bin.length; i++) data[i] = bin.charCodeAt(i);
+  let emit = null;
+  if (t.emit) { const e = atob(t.emit); emit = new Uint8Array(e.length); for (let i=0; i<e.length; i++) emit[i] = e.charCodeAt(i); }
+  return { w: t.w, h: t.h, data, emit }; }
 function draw(pose) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   // render scale: device pixels, but at most ~1 million pixels so large screens stay smooth
@@ -231,7 +234,8 @@ function draw(pose) {
           const tv = Math.min(tex.h-1, Math.max(0, Math.floor((w0*va + w1*vb + vc) * tex.h / (data.uvh || tex.h))));
           const o = (tv*tex.w + tu)*4;
           if (tex.data[o+3] < 128) continue; // transparent texel = hole, like cutout in Minecraft
-          color = (Math.round(tex.data[o]*shade) << 16) | (Math.round(tex.data[o+1]*shade) << 8) | Math.round(tex.data[o+2]*shade);
+          const sh = (tex.emit && tex.emit[tv*tex.w + tu]) ? 1.0 : shade; // glowing texels are not shaded
+          color = (Math.round(tex.data[o]*sh) << 16) | (Math.round(tex.data[o+1]*sh) << 8) | Math.round(tex.data[o+2]*sh);
         }
         zbuf[i] = z; fbuf[i] = id; cbuf[i] = color; } } };
   let id = 0;

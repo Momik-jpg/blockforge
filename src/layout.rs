@@ -24,7 +24,35 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                 m.tex_h = *h;
                 m.look.file = file.clone();
             }
-            Stmt::Style { noise, edge, shade, density } => {
+            Stmt::Mark { bone, cube, face, rect, color, glow } => {
+                let Some(b) = m.bone(bone) else {
+                    return err(l.no, format!("Bone «{bone}» gibt es (noch) nicht"));
+                };
+                let Some(c) = b.cubes.iter().find(|c| &c.name == cube) else {
+                    return err(l.no, format!("Würfel «{cube}» gibt es in Bone «{bone}» nicht"));
+                };
+                // face size as seen from outside: width along u, height along v
+                let (fw, fh) = match face {
+                    Face::PosX | Face::NegX => (c.size[2], c.size[1]),
+                    Face::PosZ | Face::NegZ => (c.size[0], c.size[1]),
+                    Face::PosY | Face::NegY => (c.size[0], c.size[2]),
+                };
+                if rect[0] < 0.0 || rect[1] < 0.0 || rect[0] + rect[2] > fw + 1e-9 || rect[1] + rect[3] > fh + 1e-9 {
+                    return err(l.no, format!("mark ragt über die Fläche hinaus (Fläche ist {fw} x {fh})"));
+                }
+                m.look.marks.push(crate::model::Mark {
+                    bone: bone.clone(),
+                    cube: cube.clone(),
+                    face: *face,
+                    rect: *rect,
+                    color: *color,
+                    glow: *glow,
+                });
+            }
+            Stmt::Style { noise, edge, shade, density, fur } => {
+                if let Some(f) = fur {
+                    m.look.fur = *f;
+                }
                 if let Some(s) = shade {
                     m.look.shade = *s;
                 }
@@ -191,6 +219,23 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                         .collect(),
                     line: Some(l.no),
                 });
+                let copied: Vec<crate::model::Mark> = m
+                    .look
+                    .marks
+                    .iter()
+                    .filter(|mk| &mk.bone == src)
+                    .map(|mk| {
+                        let mut n = mk.clone();
+                        n.bone = dst.clone();
+                        n.face = match mk.face {
+                            Face::PosX => Face::NegX,
+                            Face::NegX => Face::PosX,
+                            f => f,
+                        };
+                        n
+                    })
+                    .collect();
+                m.look.marks.extend(copied);
                 // colours follow the mirror; the mob's right (+x) becomes its left (-x)
                 if let Some(c) = m.look.bone_colors.get(src).copied() {
                     m.look.bone_colors.insert(dst.clone(), c);

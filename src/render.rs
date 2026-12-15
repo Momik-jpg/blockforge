@@ -353,7 +353,9 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
                         if texel[3] < 128 {
                             continue; // transparent texel: a hole, like cutout rendering
                         }
-                        [0, 1, 2].map(|k| (texel[k] as f64 * t.shade) as u8)
+                        let (tx_x, tx_y) = ((u * sx).floor() as i64, (v * sy).floor() as i64);
+                        let sh = if tx.glows(tx_x, tx_y) { 1.0 } else { t.shade };
+                        [0, 1, 2].map(|k| (texel[k] as f64 * sh) as u8)
                     }
                     _ => t.color,
                 };

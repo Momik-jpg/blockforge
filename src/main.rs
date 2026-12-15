@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
-use blockforge::{anim, export::geo, load, model::Model, render, texture, validate, web};
+use blockforge::{anim, build, load, mcp, model::Model, render, texture, validate, web};
 
 #[derive(Parser)]
 #[command(name = "blockforge", version, about = "GeckoLib-Modelle aus einer Textbeschreibung bauen")]
@@ -87,6 +87,12 @@ enum Cmd {
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
+    /// MCP-Server über stdio für KI-Assistenten (Claude Code u. a.)
+    Mcp {
+        /// Nur Dateien in diesem Ordner dürfen gelesen und geschrieben werden (Standard: aktueller Ordner)
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
     /// Live-Ansicht im Browser: lädt neu, sobald die .bf gespeichert wird (nur auf diesem PC erreichbar)
     Serve {
         input: PathBuf,
@@ -132,40 +138,9 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 eprintln!("Abgebrochen. Probleme beheben oder bei reinen Warnungen --force verwenden.");
                 return Ok(ExitCode::from(1));
             }
-            let (assets_dir, mod_id) = (assets.clone(), modid.clone());
-            let (path, anim_path) = match (out, assets, modid) {
-                (Some(o), _, _) => {
-                    let dir = o.parent().unwrap_or(Path::new(".")).to_path_buf();
-                    (o, dir.join(format!("{}.animation.json", m.name)))
-                }
-                (None, Some(a), Some(id)) => {
-                    let base = a.join("assets").join(&id);
-                    let (geo_dir, anim_dir) = match target {
-                        Target::Gl4 => (base.join("geo"), base.join("animations")),
-                        Target::Gl5 => (base.join("geckolib").join("models"), base.join("geckolib").join("animations")),
-                    };
-                    (geo_dir.join(format!("{}.geo.json", m.name)), anim_dir.join(format!("{}.animation.json", m.name)))
-                }
-                _ => {
-                    let dir = input.parent().unwrap_or(Path::new("."));
-                    (dir.join(format!("{}.geo.json", m.name)), dir.join(format!("{}.animation.json", m.name)))
-                }
-            };
-            write_file(&path, &geo::pretty(&geo::to_json(&m)))?;
-            if !m.animations.is_empty() {
-                write_file(&anim_path, &geo::pretty(&anim::to_json(&m)))?;
-            }
-            // texture: only generated ones are written; a `texture … file …` PNG belongs to the user
-            if m.look.file.is_none() {
-                let tex_path = match (&assets_dir, &mod_id) {
-                    (Some(a), Some(id)) => a.join("assets").join(id).join("textures").join("entity").join(format!("{}.png", m.name)),
-                    _ => path.parent().unwrap_or(Path::new(".")).join(format!("{}.png", m.name)),
-                };
-                if let Some(dir) = tex_path.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                texture::generate(&m).write_png(&tex_path)?;
-                println!("geschrieben: {}", tex_path.display());
+            let opts = build::BuildOpts { out, assets, modid, gl5: matches!(target, Target::Gl5) };
+            for p in build::write_all(&m, &input, &opts)? {
+                println!("geschrieben: {}", p.display());
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -203,6 +178,14 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let tex = texture::for_model(&m, base_dir(&input))?;
             write_file(&path, &web::static_page(&m, &diags, Some(&tex)))?;
             println!("Im Browser öffnen: {}", path.display());
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Mcp { root } => {
+            let root = match root {
+                Some(r) => r,
+                None => std::env::current_dir()?,
+            };
+            mcp::run(&root)?;
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Serve { input, port } => {

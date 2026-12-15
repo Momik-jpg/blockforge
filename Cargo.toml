@@ -3,7 +3,10 @@ name = "blockforge"
 version = "0.1.0"
 edition = "2024"
 description = "Headless modeler for Minecraft GeckoLib models: text description in, .geo.json out"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["Andrin Maag (Momik)"]
+repository = "https://github.com/Momik-jpg/blockforge"
+readme = "README.md"
 
 [dependencies]
 anyhow = "1"

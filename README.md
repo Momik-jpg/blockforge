@@ -132,6 +132,14 @@ Animationen stehen in derselben `.bf`-Datei. Die Werte sind wie in Blockbench: R
 
 Danach `http://127.0.0.1:8765/` im Browser öffnen. Die Seite zeigt das Modell in 3D und spielt die Animationen ab. Sobald die `.bf` gespeichert wird, aktualisiert sie sich von selbst. Der Server ist nur auf diesem PC erreichbar. Beenden mit Ctrl+C.
 
+Mit `--lan` ist die Live-Ansicht auch auf dem Handy im selben WLAN erreichbar. blockforge zeigt dann die Adresse an, z. B. `http://192.168.1.23:8765/`. Fragt Windows nach der Firewall, "Private Netzwerke" erlauben:
+
+```powershell
+.\target\release\blockforge.exe serve examples\test_mob.bf --lan
+```
+
+Auf dem Handy: Wischen dreht, zwei Finger zoomen, doppelt tippen setzt die Ansicht zurück. Auf schmalen Bildschirmen steht die Steuerung unter dem Modell.
+
 `web` schreibt dasselbe als einzelne HTML-Datei, die ohne Server und ohne Internet funktioniert, aber nicht live:
 
 ```powershell

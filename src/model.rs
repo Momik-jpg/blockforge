@@ -67,6 +67,8 @@ pub struct Look {
     pub edge: f64,
     /// small painted details on faces (eyes, stripes, inner ears …), applied after the face colours
     pub marks: Vec<Mark>,
+    /// degrees: shadows shift towards blue-violet, lights towards yellow (pixel-art hue shifting)
+    pub hue: f64,
     /// 0..1, vertical fur strands
     pub fur: f64,
     /// 0..1, side faces lighter at the top and darker at the bottom, tops lighter, bottoms darker

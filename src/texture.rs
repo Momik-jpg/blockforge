@@ -262,6 +262,53 @@ fn shade(c: Rgb, f: f64) -> [u8; 4] {
     [s(c[0]), s(c[1]), s(c[2]), 255]
 }
 
+/// Like `shade`, but with pixel-art hue shifting: darker texels turn towards blue-violet
+/// (hue 250°), lighter ones towards warm yellow (hue 50°), at most `max_deg` degrees.
+/// Grey colours stay grey. `max_deg` = 0 is plain `shade`.
+fn shade_hue(c: Rgb, f: f64, max_deg: f64) -> [u8; 4] {
+    if max_deg <= 0.0 || (f - 1.0).abs() < 1e-6 {
+        return shade(c, f);
+    }
+    let [r, g, b] = c.map(|v| v as f64 / 255.0);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let delta = mx - mn;
+    if delta < 0.04 {
+        return shade(c, f);
+    }
+    let mut h = if mx == r {
+        60.0 * (((g - b) / delta).rem_euclid(6.0))
+    } else if mx == g {
+        60.0 * ((b - r) / delta + 2.0)
+    } else {
+        60.0 * ((r - g) / delta + 4.0)
+    };
+    let s = delta / mx;
+    let v = (mx * f).clamp(0.0, 1.0);
+    let target = if f < 1.0 { 250.0 } else { 50.0 };
+    let amount = ((f - 1.0).abs() * 60.0).min(max_deg);
+    // move the hue along the shorter way round the colour wheel
+    let mut diff = (target - h).rem_euclid(360.0);
+    if diff > 180.0 {
+        diff -= 360.0;
+    }
+    h = (h + diff.signum() * amount.min(diff.abs())).rem_euclid(360.0);
+    // lights lose a little saturation, shadows gain a little (saturation peaks in the mid tones)
+    let s = (s * if f > 1.0 { 1.0 - (f - 1.0) * 0.4 } else { 1.0 + (1.0 - f) * 0.25 }).clamp(0.0, 1.0);
+    let c2 = v * s;
+    let x = c2 * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let (r1, g1, b1) = match (h / 60.0) as u32 {
+        0 => (c2, x, 0.0),
+        1 => (x, c2, 0.0),
+        2 => (0.0, c2, x),
+        3 => (0.0, x, c2),
+        4 => (x, 0.0, c2),
+        _ => (c2, 0.0, x),
+    };
+    let m = v - c2;
+    let to = |u: f64| ((u + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    [to(r1), to(g1), to(b1), 255]
+}
+
 /// Texture pixels per UV unit.
 pub fn density(m: &Model) -> u32 {
     m.look.density.max(1)
@@ -320,9 +367,16 @@ pub fn generate(m: &Model) -> Texture {
                         f *= 1.0 + m.look.shade * (0.5 - tv);
                     }
                     if border && !glow {
-                        f *= 1.0 - m.look.edge * 0.5;
+                        // side faces: the top rim catches light, the bottom rim sits in shadow
+                        f *= if side && tv <= 0.0 {
+                            1.0 + m.look.edge * 0.25
+                        } else if side && tv >= 1.0 {
+                            1.0 - m.look.edge * 0.6
+                        } else {
+                            1.0 - m.look.edge * 0.35
+                        };
                     }
-                    t.set(x, y, shade(col, f));
+                    t.set(x, y, if glow { shade(col, f) } else { shade_hue(col, f, m.look.hue) });
                     if glow {
                         t.set_emit(x, y);
                     }
@@ -344,7 +398,7 @@ pub fn generate(m: &Model) -> Texture {
                         if !mk.glow && m.look.fur > 0.0 && pw.min(ph) >= 2 * d as i64 {
                             f *= fur_factor(m.look.fur * 0.7, x, y, d as i64);
                         }
-                        t.set(x, y, shade(mk.color, f));
+                        t.set(x, y, if mk.glow { shade(mk.color, f) } else { shade_hue(mk.color, f, m.look.hue) });
                         if mk.glow {
                             t.set_emit(x, y);
                         }
@@ -578,6 +632,19 @@ mark h.s front 1 2 2 1 #00ff00 glow").unwrap();
         assert!(crate::compile("bone h
 cube s size 2 2 2 at 0 0 0
 mark h.s front 1 1 2 2 #ffffff").is_err());
+    }
+
+    #[test]
+    fn hue_shift_cools_shadows_and_warms_lights() {
+        let orange = [212, 105, 31];
+        let dark = shade_hue(orange, 0.7, 15.0);
+        let plain = shade(orange, 0.7);
+        // orange shadows turn towards red-violet: less green relative to red
+        let ratio = |c: [u8; 4]| c[1] as f64 / c[0] as f64;
+        assert!(ratio(dark) < ratio(plain), "Schatten sollen kühler/röter werden: {dark:?} vs {plain:?}");
+        let light = shade_hue(orange, 1.2, 15.0);
+        assert!(light[1] > shade(orange, 1.2)[1], "Lichter sollen Richtung Gelb gehen");
+        assert_eq!(shade_hue([128, 128, 128], 0.7, 15.0), shade([128, 128, 128], 0.7), "Grau bleibt grau");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Living Fox v8 – Fuchs der Living-Fraktion für UMR
+# Living Fox v9 – Fuchs der Living-Fraktion für UMR
 # Keilförmiger Kopf, tiefe Brust und schlanke Taille, buschiger Schwanz mit dunklem Band,
 # schlanke Beine mit Wurzelringen, Moos das an den Seiten herunterwächst, grüne Leuchtpilze.
 # Mob schaut nach -z, rechte Seite = +x.
@@ -6,18 +6,18 @@
 
 model living_fox
 texture 64x64
-style noise 0.08 edge 0.18 shade 0.35 density 4 fur 0.8
+style noise 0.04 edge 0.22 shade 0.3 density 4 fur 0.5 hue 8
 
 # --- Rumpf: tiefe Brust, schlanke Taille, Hüfte -----------------------------
 bone body pivot 0 11 0
-  cube chest size 6 7 5 from -3 7 -7
+  cube chest size 7 7 5 from -3.5 7 -7
   cube waist size 5 4.5 5 from -2.5 9.5 -2
   cube bib size 3.5 4.5 1 from -1.75 7.5 -7.75
   paint body #d4691f
   paint body.bib #f2e6d0
   paint body.chest bottom #f2e6d0
   paint body.waist bottom #f2e6d0
-  mark body.chest top 1.5 0 3 5 #a84a14           # dunkler Rücken
+  mark body.chest top 2 0 3 5 #a84a14           # dunkler Rücken
   mark body.waist top 1.5 0 2 5 #a84a14
   mark body.chest +x 0 5 5 2 #e8d2b0             # heller Bauch an den Seiten
   mark body.chest -x 0 5 5 2 #e8d2b0
@@ -59,32 +59,27 @@ bone head parent neck pivot 0 14 -9.5
   paint head.nose #141010
   mark head.muzzle top 1 0 1 3.5 #b8551a           # dunkler Nasenrücken
   # Gesicht direkt auf der Schädelfront: Braue, grosse Iris, Schlitzpupille, Glanzpunkt, Tränenstreifen
+  mark head.skull top 2 0 2 4 #b8551a             # Rückenstrich beginnt auf dem Kopf
   mark head.skull front 0 3 1.5 2 #f2e6d0          # weisse Wangen
   mark head.skull front 4.5 3 1.5 2 #f2e6d0
-  # helle Braue, dunkler Lidrand, Iris mit Verlauf von hell oben nach dunkel unten,
-  # Schlitzpupille, zwei Glanzpunkte, dunkler Tränenstreifen vom inneren Augenwinkel
-  mark head.skull front 0.25 0.25 1.75 0.5 #f0c890
-  mark head.skull front 4 0.25 1.75 0.5 #f0c890
-  mark head.skull front 0.25 0.75 2 2 #1a1210
-  mark head.skull front 3.75 0.75 2 2 #1a1210
-  mark head.skull front 2 0.75 0.25 0.25 #d4691f        # Mandelform: Ecken abrunden
-  mark head.skull front 0.25 2.5 0.25 0.25 #d4691f
-  mark head.skull front 3.75 0.75 0.25 0.25 #d4691f
-  mark head.skull front 5.5 2.5 0.25 0.25 #d4691f
-  mark head.skull front 0.5 1 1.5 1.5 #d4ff6a glow
-  mark head.skull front 4 1 1.5 1.5 #d4ff6a glow
-  mark head.skull front 0.5 1.5 1.5 0.5 #a8ec3c glow
-  mark head.skull front 4 1.5 1.5 0.5 #a8ec3c glow
-  mark head.skull front 0.5 2 1.5 0.5 #6cb424 glow
-  mark head.skull front 4 2 1.5 0.5 #6cb424 glow
-  mark head.skull front 1 1 0.5 1.5 #0a0d08
-  mark head.skull front 4.5 1 0.5 1.5 #0a0d08
-  mark head.skull front 1.5 1 0.25 0.25 #ffffff glow
-  mark head.skull front 5 1 0.25 0.25 #ffffff glow
-  mark head.skull front 0.75 2 0.25 0.25 #eaffc8 glow
-  mark head.skull front 4.25 2 0.25 0.25 #eaffc8 glow
-  mark head.skull front 1.5 2.75 0.5 1.25 #3a1a0c
-  mark head.skull front 4 2.75 0.5 1.25 #3a1a0c
+  # Augen nach Pixel-Art-Regeln: kein Ring rundherum, dunkle Lidlinie oben, Pupille zur Nase,
+  # Glanzpunkt bei beiden Augen auf derselben Seite, Mandelform durch abgeschnittene Ecke
+  mark head.skull front 0.25 0.25 2 0.5 #e89a5a       # helle Braue
+  mark head.skull front 3.75 0.25 2 0.5 #e89a5a
+  mark head.skull front 0.25 0.75 2 0.25 #2a1610      # Lidlinie
+  mark head.skull front 3.75 0.75 2 0.25 #2a1610
+  mark head.skull front 0.5 1 1.5 0.5 #d4ff6a glow
+  mark head.skull front 4 1 1.5 0.5 #d4ff6a glow
+  mark head.skull front 0.5 1.5 1.5 0.5 #92dc34 glow
+  mark head.skull front 4 1.5 1.5 0.5 #92dc34 glow
+  mark head.skull front 0.5 1.75 0.25 0.25 #b85a1c    # Mandelform aussen unten
+  mark head.skull front 5.25 1.75 0.25 0.25 #b85a1c
+  mark head.skull front 1.5 1 0.5 1 #0a0d08           # Pupille, zur Nase versetzt
+  mark head.skull front 4 1 0.5 1 #0a0d08
+  mark head.skull front 0.75 1 0.25 0.25 #ffffff glow # Glanzpunkt
+  mark head.skull front 4.75 1 0.25 0.25 #ffffff glow
+  mark head.skull front 1.75 2 0.25 1.5 #3a1a0c       # Tränenstreifen vom inneren Winkel
+  mark head.skull front 4 2 0.25 1.5 #3a1a0c
 
 bone jaw parent head pivot 0 13.5 -13
   cube jaw size 2.5 1 3 from -1.25 12.5 -16
@@ -106,6 +101,7 @@ mirror right_ear -> left_ear
 bone tail1 parent hips pivot 0 13 8 rotate 25 0 0
   cube t1 size 3 3 4 from -1.5 10 7
   paint tail1 #d4691f
+  mark tail1.t1 top 1 0 1 4 #a84a14
 
 bone tail2 parent tail1 pivot 0 11.5 11 rotate -8 0 0
   cube t2 size 5 5 5 from -2.5 9 10
@@ -132,8 +128,8 @@ bone tail_tip parent tail_band pivot 0 11.5 20 rotate -6 0 0
 # --- Living: Moos wächst an den Seiten herunter, Spross, grüne Leuchtpilze --
 bone moss parent body pivot 0 13.5 -1
   cube shoulder_moss size 5 1 4 from -2.5 14 -6
-  cube shoulder_drape size 1 1.75 1.5 from 2.5 12 -5.5
-  cube shoulder_drape2 size 1 1 1.5 from 2.5 12.75 -4
+  cube shoulder_drape size 1 1.75 1.5 from 3 12 -5.5
+  cube shoulder_drape2 size 1 1 1.5 from 3 12.75 -4
   cube hip_moss size 3 1 3 from -1.5 14 4
   cube hip_drape size 1 1.75 1.5 from -3.5 12 4.5
   cube hip_drape2 size 1 1 1 from -3.5 12.75 6
@@ -169,9 +165,13 @@ bone mushrooms parent moss pivot 0.5 15 5
 
 bone sprout parent moss pivot 0 15 -4
   cube stem size 1 3 1 from -0.5 15 -4.5
-  cube leaf size 3 1 2 from -1.5 17.5 -5
+  cube leaf_a size 2 1 1.5 from 0 17.5 -5.25 rotate 0 0 25 pivot 0 18 -4.5
+  cube leaf_b size 2 1 1.5 from -2 17.5 -5.25 rotate 0 0 -25 pivot 0 18 -4.5
   paint sprout.stem #3d6b2a
-  paint sprout.leaf #a6ff5c glow
+  paint sprout.leaf_a #a6ff5c glow
+  paint sprout.leaf_b #a6ff5c glow
+  paint sprout.leaf_a bottom #6fcf3a
+  paint sprout.leaf_b bottom #6fcf3a
 
 # --- Vorderbeine: schlank, mit Wurzelring -------------------------------
 bone front_right_leg parent body pivot 2 9.5 -5

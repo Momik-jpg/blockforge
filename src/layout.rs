@@ -49,7 +49,10 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     glow: *glow,
                 });
             }
-            Stmt::Style { noise, edge, shade, density, fur } => {
+            Stmt::Style { noise, edge, shade, density, fur, hue } => {
+                if let Some(h) = hue {
+                    m.look.hue = *h;
+                }
                 if let Some(f) = fur {
                     m.look.fur = *f;
                 }

@@ -141,7 +141,7 @@ pub enum Stmt {
         /// also emissive (glowmask)
         glow: bool,
     },
-    Style { noise: Option<f64>, edge: Option<f64>, shade: Option<f64>, density: Option<u32>, fur: Option<f64> },
+    Style { noise: Option<f64>, edge: Option<f64>, shade: Option<f64>, density: Option<u32>, fur: Option<f64>, hue: Option<f64> },
     /// `mark bone.cube side u v w h #rrggbb [glow]`
     Mark { bone: String, cube: String, face: Face, rect: [f64; 4], color: Rgb, glow: bool },
     Cube(CubeStmt),
@@ -405,13 +405,14 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 Stmt::Paint { bone, cube, faces, color, glow }
             }
             "style" => {
-                let (mut noise, mut edge, mut shade, mut density, mut fur) = (None, None, None, None, None);
+                let (mut noise, mut edge, mut shade, mut density, mut fur, mut hue) = (None, None, None, None, None, None);
                 while let Some(k) = t.next() {
                     match k {
                         "noise" => noise = Some(t.num("noise")?.clamp(0.0, 1.0)),
                         "edge" => edge = Some(t.num("edge")?.clamp(0.0, 1.0)),
                         "shade" => shade = Some(t.num("shade")?.clamp(0.0, 1.0)),
                         "fur" => fur = Some(t.num("fur")?.clamp(0.0, 1.0)),
+                        "hue" => hue = Some(t.num("hue")?.clamp(0.0, 45.0)),
                         "density" => {
                             let d = t.num("density")?;
                             if !(1.0..=8.0).contains(&d) || d.fract() != 0.0 {
@@ -419,10 +420,10 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                             }
                             density = Some(d as u32);
                         }
-                        o => return err(no, format!("unbekannte style-Option «{o}» (noise, edge, shade, density, fur)")),
+                        o => return err(no, format!("unbekannte style-Option «{o}» (noise, edge, shade, density, fur, hue)")),
                     }
                 }
-                Stmt::Style { noise, edge, shade, density, fur }
+                Stmt::Style { noise, edge, shade, density, fur, hue }
             }
             "bone" => {
                 let n = name(&mut t, "Bone-Name")?;
@@ -750,7 +751,7 @@ mod tests {
             Stmt::Paint { bone: "b".into(), cube: Some("c".into()), faces: vec![Face::PosY, Face::NegZ], color: [255; 3], glow: false }
         );
         assert!(matches!(&l[4].stmt, Stmt::Paint { cube: None, faces, .. } if faces.len() == 6));
-        assert_eq!(l[5].stmt, Stmt::Style { noise: Some(0.1), edge: Some(1.0), shade: None, density: None, fur: None });
+        assert_eq!(l[5].stmt, Stmt::Style { noise: Some(0.1), edge: Some(1.0), shade: None, density: None, fur: None, hue: None });
         assert!(parse("paint b top").unwrap_err().msg.contains("Farbe fehlt"));
         assert!(parse("bone b color #12").is_err());
     }

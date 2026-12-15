@@ -115,7 +115,8 @@ blockforge malt die Textur selbst aus den Farben in der `.bf`. `build` schreibt 
 | `paint <bone>[.<cube>] [seiten…] #rrggbb` | Seiten bemalen: `top bottom front back +x -x sides all` (ohne Seite = alle) |
 | `mark <bone>.<cube> <seite> u v b h #rrggbb [glow]` | Kleines Detail auf eine Fläche malen (Augen, Streifen, Innenohr). u/v vom oberen linken Rand, wie von aussen gesehen |
 | `style fur 0.8 shade 0.35 density 4` | Fell aus kurzen Strähnen (dunkle Wurzel, helle Spitze) und weichen Büscheln, Licht von oben, vierfach feine Textur |
-| `style noise 0.12 edge 0.3` | Pixel-Rauschen und dunklerer Rand, damit es nach Minecraft aussieht |
+| `style noise 0.12 edge 0.3` | Pixel-Rauschen und Kanten: Oberkante der Seitenflächen heller, Unterkante dunkler |
+| `style hue 8` | Hue-Shifting wie in der Pixel-Art: Schatten wandern bis zu 8° Richtung Blau-Violett, Lichter Richtung Gelb |
 | `texture 64x64 file skin.png` | Eigene Textur verwenden statt malen (Pfad relativ zur `.bf`) |
 
 Ohne Farbe bekommt jeder Bone eine Pastellfarbe. Ein gespiegelter Bone übernimmt die Farben und teilt die Textur mit dem Original. `#` mit einem Leerzeichen danach ist ein Kommentar, `#8a5a2b` ist eine Farbe.

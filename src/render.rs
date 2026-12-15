@@ -1,0 +1,502 @@
+//! Software renderer for preview images, so models and poses can be checked without Blockbench.
+//! Orthographic, z-buffered, one flat colour per bone, face shading and outlines.
+//! Works in editor space; bone and cube rotations follow GeckoLib (X, then Y, then Z, around the pivot).
+
+use std::collections::HashMap;
+
+use crate::model::{Model, Vec3};
+
+/// Extra rotation per bone in degrees (editor space), added to the rest rotation like an animation.
+pub type Pose = HashMap<String, Vec3>;
+
+type Mat = [[f64; 4]; 4];
+
+fn ident() -> Mat {
+    let mut m = [[0.0; 4]; 4];
+    for (i, row) in m.iter_mut().enumerate() {
+        row[i] = 1.0;
+    }
+    m
+}
+
+fn mul(a: &Mat, b: &Mat) -> Mat {
+    let mut r = [[0.0; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            r[i][j] = (0..4).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    r
+}
+
+fn translate(t: Vec3) -> Mat {
+    let mut m = ident();
+    m[0][3] = t[0];
+    m[1][3] = t[1];
+    m[2][3] = t[2];
+    m
+}
+
+/// Rz * Ry * Rx: a vertex is rotated about X first, then Y, then Z (formats.md §1.4).
+fn rotate_zyx(deg: Vec3) -> Mat {
+    let (x, y, z) = (deg[0].to_radians(), deg[1].to_radians(), deg[2].to_radians());
+    let (sx, cx, sy, cy, sz, cz) = (x.sin(), x.cos(), y.sin(), y.cos(), z.sin(), z.cos());
+    let rx = [[1.0, 0.0, 0.0, 0.0], [0.0, cx, -sx, 0.0], [0.0, sx, cx, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let ry = [[cy, 0.0, sy, 0.0], [0.0, 1.0, 0.0, 0.0], [-sy, 0.0, cy, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let rz = [[cz, -sz, 0.0, 0.0], [sz, cz, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    mul(&rz, &mul(&ry, &rx))
+}
+
+fn around(pivot: Vec3, rot: Vec3) -> Mat {
+    mul(&translate(pivot), &mul(&rotate_zyx(rot), &translate([-pivot[0], -pivot[1], -pivot[2]])))
+}
+
+fn apply(m: &Mat, p: Vec3) -> Vec3 {
+    [
+        m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],
+        m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3],
+        m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2] + m[2][3],
+    ]
+}
+
+/// World transform of every bone (same order as `m.bones`), parents applied first.
+pub fn bone_matrices(m: &Model, pose: &Pose) -> Vec<Mat> {
+    let mut out: Vec<Option<Mat>> = vec![None; m.bones.len()];
+    fn resolve(m: &Model, pose: &Pose, i: usize, out: &mut Vec<Option<Mat>>, depth: usize) -> Mat {
+        if let Some(x) = out[i] {
+            return x;
+        }
+        let b = &m.bones[i];
+        let parent = match (&b.parent, depth < m.bones.len()) {
+            (Some(p), true) => match m.bone_index(p) {
+                Some(pi) => resolve(m, pose, pi, out, depth + 1),
+                None => ident(),
+            },
+            _ => ident(),
+        };
+        let extra = pose.get(&b.name).copied().unwrap_or([0.0; 3]);
+        let rot = [b.rotation[0] + extra[0], b.rotation[1] + extra[1], b.rotation[2] + extra[2]];
+        let world = mul(&parent, &around(b.pivot, rot));
+        out[i] = Some(world);
+        world
+    }
+    (0..m.bones.len()).map(|i| resolve(m, pose, i, &mut out, 0)).collect()
+}
+
+/// The 8 world-space corners of a cube (inflate included).
+pub fn cube_corners(m: &Model, mats: &[Mat], bone: usize, cube: usize) -> [Vec3; 8] {
+    let c = &m.bones[bone].cubes[cube];
+    let lo = [c.from[0] - c.inflate, c.from[1] - c.inflate, c.from[2] - c.inflate];
+    let to = c.to();
+    let hi = [to[0] + c.inflate, to[1] + c.inflate, to[2] + c.inflate];
+    let local = if c.is_rotated() {
+        let center = [
+            c.from[0] + c.size[0] / 2.0,
+            c.from[1] + c.size[1] / 2.0,
+            c.from[2] + c.size[2] / 2.0,
+        ];
+        around(c.pivot.unwrap_or(center), c.rotation)
+    } else {
+        ident()
+    };
+    let full = mul(&mats[bone], &local);
+    let mut out = [[0.0; 3]; 8];
+    for (i, p) in out.iter_mut().enumerate() {
+        let corner = [
+            if i & 1 == 0 { lo[0] } else { hi[0] },
+            if i & 2 == 0 { lo[1] } else { hi[1] },
+            if i & 4 == 0 { lo[2] } else { hi[2] },
+        ];
+        *p = apply(&full, corner);
+    }
+    out
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    /// Looking at the front (-z side); the mob's right side (+x) is on the image's left.
+    Front,
+    /// From the mob's right (+x).
+    Side,
+    /// From above, front at the bottom.
+    Top,
+    /// Three-quarter view from front-right-above.
+    Iso,
+}
+
+impl View {
+    /// (forward, up hint) of the camera in editor space.
+    fn axes(self) -> (Vec3, Vec3) {
+        match self {
+            View::Front => ([0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+            View::Side => ([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            View::Top => ([0.0, -1.0, 0.0], [0.0, 0.0, 1.0]),
+            View::Iso => ([-1.0, -0.8, 1.0], [0.0, 1.0, 0.0]),
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<View> {
+        Some(match s {
+            "front" => View::Front,
+            "side" => View::Side,
+            "top" => View::Top,
+            "iso" => View::Iso,
+            _ => return None,
+        })
+    }
+}
+
+fn norm(v: Vec3) -> Vec3 {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// Faces of a cube as corner indices (see bit layout in `cube_corners`), wound consistently.
+const FACES: [[usize; 4]; 6] = [
+    [0, 2, 6, 4], // -x
+    [1, 5, 7, 3], // +x
+    [0, 4, 5, 1], // -y
+    [2, 3, 7, 6], // +y
+    [0, 1, 3, 2], // -z
+    [4, 6, 7, 5], // +z
+];
+
+/// Pastel colours similar to Blockbench's marker colours.
+const PALETTE: [[u8; 3]; 8] = [
+    [120, 190, 205],
+    [230, 220, 120],
+    [235, 165, 95],
+    [215, 110, 110],
+    [130, 160, 215],
+    [170, 135, 205],
+    [130, 200, 130],
+    [215, 150, 190],
+];
+
+pub struct Image {
+    pub w: u32,
+    pub h: u32,
+    pub rgb: Vec<u8>,
+    /// Bone index + 1 per pixel, 0 = background. Used by tests.
+    pub bone: Vec<u16>,
+}
+
+struct Tri {
+    p: [Vec3; 3], // screen x, screen y, depth
+    color: [u8; 3],
+    id: u32,
+    bone: u16,
+}
+
+/// Renders one view into a square image of `size` pixels. `scale` = pixels per model pixel;
+/// `None` fits the model into the image.
+pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<f64>) -> Image {
+    let mats = bone_matrices(m, pose);
+    let (f, up_hint) = view.axes();
+    let f = norm(f);
+    let r = norm(cross(f, up_hint));
+    let u = cross(r, f);
+    let light = norm([0.35, 1.0, -0.6]);
+
+    let mut tris = Vec::new();
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    let mut id = 0u32;
+    for (bi, b) in m.bones.iter().enumerate() {
+        let color = PALETTE[bi % PALETTE.len()];
+        for ci in 0..b.cubes.len() {
+            let corners = cube_corners(m, &mats, bi, ci);
+            for face in FACES {
+                id += 1;
+                let w: Vec<Vec3> = face.iter().map(|&k| corners[k]).collect();
+                let n = cross(
+                    [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]],
+                    [w[3][0] - w[0][0], w[3][1] - w[0][1], w[3][2] - w[0][2]],
+                );
+                let nl = dot(n, n).sqrt();
+                let shade = if nl > 0.0 { 0.62 + 0.38 * dot(norm(n), light).abs() } else { 0.8 };
+                let c = [
+                    (color[0] as f64 * shade) as u8,
+                    (color[1] as f64 * shade) as u8,
+                    (color[2] as f64 * shade) as u8,
+                ];
+                let s: Vec<Vec3> = w.iter().map(|p| [dot(*p, r), dot(*p, u), dot(*p, f)]).collect();
+                for p in &s {
+                    min = [min[0].min(p[0]), min[1].min(p[1])];
+                    max = [max[0].max(p[0]), max[1].max(p[1])];
+                }
+                for t in [[0, 1, 2], [0, 2, 3]] {
+                    tris.push(Tri { p: [s[t[0]], s[t[1]], s[t[2]]], color: c, id, bone: bi as u16 + 1 });
+                }
+            }
+        }
+    }
+
+    let n = (size * size) as usize;
+    let mut img = Image { w: size, h: size, rgb: vec![0; n * 3], bone: vec![0; n] };
+    let bg = [36u8, 39, 46];
+    for px in img.rgb.chunks_mut(3) {
+        px.copy_from_slice(&bg);
+    }
+    if tris.is_empty() {
+        return img;
+    }
+    let margin = size as f64 * 0.08;
+    let scale = scale.unwrap_or_else(|| {
+        let span = (max[0] - min[0]).max(max[1] - min[1]).max(1e-6);
+        (size as f64 - 2.0 * margin) / span
+    });
+    let cx = (min[0] + max[0]) / 2.0;
+    let cy = (min[1] + max[1]) / 2.0;
+    let to_px = |p: Vec3| -> Vec3 {
+        [
+            size as f64 / 2.0 + (p[0] - cx) * scale,
+            size as f64 / 2.0 - (p[1] - cy) * scale,
+            p[2],
+        ]
+    };
+
+    let mut depth = vec![f64::MAX; n];
+    let mut face = vec![0u32; n];
+    for t in &tris {
+        let [a, b, c] = [to_px(t.p[0]), to_px(t.p[1]), to_px(t.p[2])];
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if area.abs() < 1e-9 {
+            continue;
+        }
+        let x0 = a[0].min(b[0]).min(c[0]).floor().max(0.0) as i64;
+        let x1 = a[0].max(b[0]).max(c[0]).ceil().min(size as f64 - 1.0) as i64;
+        let y0 = a[1].min(b[1]).min(c[1]).floor().max(0.0) as i64;
+        let y1 = a[1].max(b[1]).max(c[1]).ceil().min(size as f64 - 1.0) as i64;
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let w0 = ((b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px)) / area;
+                let w1 = ((c[0] - px) * (a[1] - py) - (c[1] - py) * (a[0] - px)) / area;
+                let w2 = 1.0 - w0 - w1;
+                if w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9 {
+                    continue;
+                }
+                let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                let i = (y as u32 * size + x as u32) as usize;
+                if z < depth[i] - 1e-6 {
+                    depth[i] = z;
+                    face[i] = t.id;
+                    img.bone[i] = t.bone;
+                    img.rgb[i * 3..i * 3 + 3].copy_from_slice(&t.color);
+                }
+            }
+        }
+    }
+
+    // outlines where the visible face changes
+    let snapshot = face.clone();
+    for y in 0..size {
+        for x in 0..size {
+            let i = (y * size + x) as usize;
+            if snapshot[i] == 0 {
+                continue;
+            }
+            let edge = [(1i64, 0i64), (0, 1), (-1, 0), (0, -1)].iter().any(|(dx, dy)| {
+                let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                if nx < 0 || ny < 0 || nx >= size as i64 || ny >= size as i64 {
+                    return true;
+                }
+                snapshot[(ny as u32 * size + nx as u32) as usize] != snapshot[i]
+            });
+            if edge {
+                for k in 0..3 {
+                    img.rgb[i * 3 + k] = (img.rgb[i * 3 + k] as f64 * 0.55) as u8;
+                }
+            }
+        }
+    }
+    img
+}
+
+/// 2x2 sheet: front | side / top | iso. All views use the same scale so sizes are comparable.
+pub fn render_sheet(m: &Model, pose: &Pose, tile: u32) -> Image {
+    let views = [View::Front, View::Side, View::Top, View::Iso];
+    // common scale: the smallest "fit" scale of all views
+    let scale = views
+        .iter()
+        .map(|v| fit_scale(m, pose, *v, tile))
+        .fold(f64::MAX, f64::min);
+    let size = tile * 2;
+    let mut out = Image {
+        w: size,
+        h: size,
+        rgb: vec![0; (size * size * 3) as usize],
+        bone: vec![0; (size * size) as usize],
+    };
+    for (k, v) in views.iter().enumerate() {
+        let img = render_view(m, pose, *v, tile, Some(scale));
+        let (ox, oy) = ((k as u32 % 2) * tile, (k as u32 / 2) * tile);
+        for y in 0..tile {
+            for x in 0..tile {
+                let si = (y * tile + x) as usize;
+                let di = ((oy + y) * size + ox + x) as usize;
+                out.rgb[di * 3..di * 3 + 3].copy_from_slice(&img.rgb[si * 3..si * 3 + 3]);
+                out.bone[di] = img.bone[si];
+            }
+        }
+    }
+    // thin separator lines
+    for i in 0..size {
+        for (x, y) in [(tile, i), (i, tile)] {
+            let d = ((y * size + x) as usize) * 3;
+            out.rgb[d..d + 3].copy_from_slice(&[90, 95, 105]);
+        }
+    }
+    out
+}
+
+fn fit_scale(m: &Model, pose: &Pose, view: View, size: u32) -> f64 {
+    let mats = bone_matrices(m, pose);
+    let (f, up_hint) = view.axes();
+    let f = norm(f);
+    let r = norm(cross(f, up_hint));
+    let u = cross(r, f);
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for (bi, b) in m.bones.iter().enumerate() {
+        for ci in 0..b.cubes.len() {
+            for p in cube_corners(m, &mats, bi, ci) {
+                let s = [dot(p, r), dot(p, u)];
+                min = [min[0].min(s[0]), min[1].min(s[1])];
+                max = [max[0].max(s[0]), max[1].max(s[1])];
+            }
+        }
+    }
+    let span = (max[0] - min[0]).max(max[1] - min[1]).max(1e-6);
+    (size as f64 * 0.84) / span
+}
+
+pub fn write_png(img: &Image, path: &std::path::Path) -> anyhow::Result<()> {
+    let file = std::fs::File::create(path)?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.w, img.h);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header()?.write_image_data(&img.rgb)?;
+    Ok(())
+}
+
+/// Parses `bone=x,y,z` (degrees).
+pub fn parse_pose(items: &[String]) -> Result<Pose, String> {
+    let mut p = Pose::new();
+    for it in items {
+        let (name, vals) = it.split_once('=').ok_or(format!("Pose «{it}»: erwartet bone=x,y,z"))?;
+        let v: Vec<f64> = vals
+            .split(',')
+            .map(|s| s.trim().parse::<f64>())
+            .collect::<Result<_, _>>()
+            .map_err(|_| format!("Pose «{it}»: Zahlen erwartet"))?;
+        if v.len() != 3 {
+            return Err(format!("Pose «{it}»: genau drei Werte x,y,z"));
+        }
+        p.insert(name.to_string(), [v[0], v[1], v[2]]);
+    }
+    Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mob() -> Model {
+        crate::compile(include_str!("../examples/test_mob.bf")).unwrap()
+    }
+
+    fn corners(m: &Model, pose: &Pose, bone: &str, cube: usize) -> [Vec3; 8] {
+        let mats = bone_matrices(m, pose);
+        cube_corners(m, &mats, m.bone_index(bone).unwrap(), cube)
+    }
+
+    fn close(a: Vec3, b: Vec3) -> bool {
+        (0..3).all(|i| (a[i] - b[i]).abs() < 1e-6)
+    }
+
+    #[test]
+    fn raising_the_arm_leaves_torso_and_head_in_place() {
+        let m = mob();
+        let rest = Pose::new();
+        let mut raised = Pose::new();
+        raised.insert("right_arm".into(), [-90.0, 0.0, 0.0]);
+        for (bone, cube) in [("body", 0), ("head", 0), ("head", 1), ("left_arm", 0)] {
+            let a = corners(&m, &rest, bone, cube);
+            let b = corners(&m, &raised, bone, cube);
+            assert!(a.iter().zip(&b).all(|(p, q)| close(*p, *q)), "{bone} moved");
+        }
+        let a = corners(&m, &rest, "right_arm", 0);
+        let b = corners(&m, &raised, "right_arm", 0);
+        assert!(!a.iter().zip(&b).all(|(p, q)| close(*p, *q)), "arm did not move");
+    }
+
+    #[test]
+    fn arm_swings_around_the_shoulder() {
+        let m = mob();
+        let mut raised = Pose::new();
+        raised.insert("right_arm".into(), [-90.0, 0.0, 0.0]);
+        // the pivot (6, 22, 0) is a fixed point of the rotation
+        let mats = bone_matrices(&m, &raised);
+        let p = apply(&mats[m.bone_index("right_arm").unwrap()], [6.0, 22.0, 0.0]);
+        assert!(close(p, [6.0, 22.0, 0.0]));
+        // hand end (y = 12) is now horizontal at shoulder height
+        let c = corners(&m, &raised, "right_arm", 0);
+        let ys: Vec<f64> = c.iter().map(|p| p[1]).collect();
+        let (lo, hi) = ys.iter().fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(*y), h.max(*y)));
+        assert!((hi - lo - 4.0).abs() < 1e-6, "arm should be 4 thick vertically, got {lo}..{hi}");
+    }
+
+    #[test]
+    fn head_turn_takes_the_snout_along() {
+        let m = mob();
+        let mut turned = Pose::new();
+        turned.insert("head".into(), [0.0, 90.0, 0.0]);
+        let rest = corners(&m, &Pose::new(), "head", 1);
+        let now = corners(&m, &turned, "head", 1);
+        // rotating 90° about Y around (0,24,0): (x, z) -> (z, -x)
+        for (r, n) in rest.iter().zip(&now) {
+            assert!(close(*n, [r[2], r[1], -r[0]]), "{r:?} -> {n:?}");
+        }
+        // torso stays
+        assert!(close(corners(&m, &turned, "body", 0)[0], corners(&m, &Pose::new(), "body", 0)[0]));
+    }
+
+    #[test]
+    fn front_view_shows_right_arm_on_image_left() {
+        let m = mob();
+        let img = render_view(&m, &Pose::new(), View::Front, 128, None);
+        let arm = m.bone_index("right_arm").unwrap() as u16 + 1;
+        let xs: Vec<u32> = (0..img.w * img.h)
+            .filter(|i| img.bone[*i as usize] == arm)
+            .map(|i| i % img.w)
+            .collect();
+        assert!(!xs.is_empty());
+        let avg = xs.iter().sum::<u32>() as f64 / xs.len() as f64;
+        assert!(avg < 64.0, "right arm should be on the left of the image, avg x = {avg}");
+    }
+
+    #[test]
+    fn sheet_has_all_bones_visible() {
+        let m = mob();
+        let img = render_sheet(&m, &Pose::new(), 128);
+        for i in 0..m.bones.len() {
+            assert!(img.bone.contains(&(i as u16 + 1)), "bone {} not visible", m.bones[i].name);
+        }
+    }
+
+    #[test]
+    fn pose_parsing() {
+        let p = parse_pose(&["head=0,45,0".into()]).unwrap();
+        assert_eq!(p["head"], [0.0, 45.0, 0.0]);
+        assert!(parse_pose(&["head=1,2".into()]).is_err());
+        assert!(parse_pose(&["head".into()]).is_err());
+    }
+}

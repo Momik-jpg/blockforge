@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
-use blockforge::{export::geo, load, model::Model, validate};
+use blockforge::{export::geo, load, model::Model, render, validate};
 
 #[derive(Parser)]
 #[command(name = "blockforge", version, about = "GeckoLib-Modelle aus einer Textbeschreibung bauen")]
@@ -43,6 +43,22 @@ enum Cmd {
     Check { input: PathBuf },
     /// Zeigt Bone-Baum, Würfel und Texturbelegung
     Info { input: PathBuf },
+    /// Vorschaubild als PNG (Standard: 2x2-Blatt vorne | Seite / oben | schräg)
+    Render {
+        input: PathBuf,
+        /// Ausgabedatei; Standard: <modell>.png neben der Eingabe
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// sheet, front, side, top oder iso
+        #[arg(long, default_value = "sheet")]
+        view: String,
+        /// Bone drehen, z. B. --pose right_arm=-90,0,0 (Grad, mehrfach möglich)
+        #[arg(long)]
+        pose: Vec<String>,
+        /// Kantenlänge pro Ansicht in Pixeln
+        #[arg(long, default_value_t = 256)]
+        size: u32,
+    },
 }
 
 fn main() -> ExitCode {
@@ -100,6 +116,29 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         }
         Cmd::Info { input } => {
             info(&load(&input)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Render { input, out, view, pose, size } => {
+            let m = load(&input)?;
+            let pose = render::parse_pose(&pose).map_err(anyhow::Error::msg)?;
+            for name in pose.keys() {
+                if m.bone(name).is_none() {
+                    anyhow::bail!("Pose für unbekannten Bone «{name}»");
+                }
+            }
+            let size = size.clamp(32, 2048);
+            let img = if view == "sheet" {
+                render::render_sheet(&m, &pose, size)
+            } else {
+                let v = render::View::parse(&view)
+                    .ok_or_else(|| anyhow::anyhow!("--view «{view}»: erlaubt sind sheet, front, side, top, iso"))?;
+                render::render_view(&m, &pose, v, size, None)
+            };
+            let path = out.unwrap_or_else(|| {
+                input.parent().unwrap_or(Path::new(".")).join(format!("{}.png", m.name))
+            });
+            render::write_png(&img, &path)?;
+            println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
     }

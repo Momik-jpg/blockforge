@@ -29,13 +29,13 @@ bone body pivot 0 12 0
 bone head parent body pivot 0 24 0
   cube skull size 8 8 8 on body.torso top     # sitzt bündig oben auf dem Rumpf
 
-bone right_arm parent body pivot -6 22 0
-  cube arm size 4 12 4 on body.torso -x align top
+bone right_arm parent body pivot 6 22 0
+  cube arm size 4 12 4 on body.torso +x align top
 
 mirror right_arm -> left_arm                  # spiegelt Bone, Würfel und UV
 
-bone right_leg parent body pivot -2 12 0
-  cube leg size 4 12 4 below body.torso align -x
+bone right_leg parent body pivot 2 12 0
+  cube leg size 4 12 4 below body.torso align +x
 mirror right_leg -> left_leg
 ```
 

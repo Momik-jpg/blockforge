@@ -6,6 +6,7 @@ pub mod export {
 pub mod layout;
 pub mod model;
 pub mod parse;
+pub mod render;
 pub mod uv;
 pub mod validate;
 

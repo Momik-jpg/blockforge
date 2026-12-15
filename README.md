@@ -2,7 +2,22 @@
 
 Ein kleines Programm ohne Oberfläche, das Minecraft-Modelle für GeckoLib aus einer Textbeschreibung baut. Die Idee kommt von Sculta, aber blockforge arbeitet mit Würfeln und Bones statt mit Meshes, weil GeckoLib keine Meshes zeichnet.
 
-Stand: **Stufe 1**, also Modell und Bones. Animationen, Vorschaubilder, Texturen, `.bbmodel` und der MCP-Server folgen. Siehe [docs/plan-stufe-1.md](docs/plan-stufe-1.md) und die Formatdetails in [docs/formats.md](docs/formats.md).
+Erstellt von **Andrin Maag (Momik)** – [github.com/Momik-jpg](https://github.com/Momik-jpg).
+
+blockforge kann: Modelle und Bones, Animationen, Texturen mit Fell und Leuchtmaske, Vorschaubilder, eine Live-Ansicht im Browser, Export nach `.geo.json`, `.animation.json` und `.bbmodel`, Import bestehender Modelle, automatische Prüfungen und einen MCP-Server für KI-Assistenten. Formatdetails stehen in [docs/formats.md](docs/formats.md).
+
+![Living Fox, mit blockforge gebaut](examples/umr/living_fox_preview.png)
+
+## Lizenz und Nutzung
+
+blockforge steht unter der [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+
+- **Erlaubt:** benutzen, weitergeben und abändern, für private, schulische, gemeinnützige und andere nicht-kommerzielle Zwecke.
+- **Nicht erlaubt:** blockforge oder abgeänderte Versionen verkaufen oder kommerziell nutzen.
+- **Namensnennung ist Pflicht:** Wer blockforge oder Teile davon weitergibt, muss die Lizenz und die Zeile aus [NOTICE](NOTICE) mitgeben und den Urheber klar und sichtbar nennen: *Andrin Maag (Momik), https://github.com/Momik-jpg/blockforge*.
+- **Keine illegalen Zwecke:** blockforge darf nicht für rechtswidrige Zwecke verwendet werden. (Das gilt ohnehin von Gesetzes wegen. Rechtlich verbindlich sind die Bedingungen in [LICENSE.md](LICENSE.md).)
+
+Wer blockforge kommerziell nutzen möchte, fragt bitte zuerst über GitHub nach.
 
 ## Befehle
 
@@ -21,7 +36,7 @@ cargo build --release
 - `info` zeigt den Bone-Baum, die Würfel und wie viel der Textur belegt ist.
 - `render` erzeugt ein PNG-Vorschaubild ohne Blockbench (`<modell>_preview.png`, mit Textur). Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front|side|top|iso` gibt es eine einzelne Ansicht.
   - `--pose bone=x,y,z` dreht einen Bone zusätzlich, wie eine Animation (Grad, Blockbench-Werte). Beispiel: `--pose right_arm=90,0,0` hebt den Arm nach vorne, `-90` nach hinten.
-  - Jeder Bone bekommt eine eigene Farbe. Texturen zeigt die Vorschau noch nicht.
+  - `--flat` zeigt jeden Bone in einer eigenen Farbe statt der Textur.
 
 ## Schnellstart
 
@@ -99,7 +114,7 @@ blockforge malt die Textur selbst aus den Farben in der `.bf`. `build` schreibt 
 | `cube … color #rrggbb` | Farbe eines Würfels |
 | `paint <bone>[.<cube>] [seiten…] #rrggbb` | Seiten bemalen: `top bottom front back +x -x sides all` (ohne Seite = alle) |
 | `mark <bone>.<cube> <seite> u v b h #rrggbb [glow]` | Kleines Detail auf eine Fläche malen (Augen, Streifen, Innenohr). u/v vom oberen linken Rand, wie von aussen gesehen |
-| `style fur 0.6 shade 0.35 density 2` | Fell-Strähnen, Licht von oben, doppelt feine Textur |
+| `style fur 0.8 shade 0.35 density 4` | Fell aus kurzen Strähnen (dunkle Wurzel, helle Spitze) und weichen Büscheln, Licht von oben, vierfach feine Textur |
 | `style noise 0.12 edge 0.3` | Pixel-Rauschen und dunklerer Rand, damit es nach Minecraft aussieht |
 | `texture 64x64 file skin.png` | Eigene Textur verwenden statt malen (Pfad relativ zur `.bf`) |
 
@@ -158,7 +173,7 @@ In Claude Code einbinden (einmalig, gilt dann in allen Projekten):
 
 ```powershell
 cargo build --release
-claude mcp add blockforge --scope user -- "C:\Users\Andrin\Desktop\Projekte\blockforge\target\release\blockforge.exe" mcp --root "C:\Users\Andrin\Desktop\Projekte"
+claude mcp add blockforge --scope user -- "C:\Pfad\zu\blockforge\target\release\blockforge.exe" mcp --root "C:\Pfad\zu\deinen\Projekten"
 ```
 
 Hinweis: Solange der Server läuft, ist die `.exe` gesperrt. Vor `cargo build --release` die Claude-Sitzungen schliessen, die blockforge benutzen.
@@ -187,6 +202,16 @@ Hinweis: Solange der Server läuft, ist die `.exe` gesperrt. Vor `cargo build --
 `check --json` und `info --json` geben die Ergebnisse als JSON aus.
 
 Warnungen sind Hinweise und nicht immer Fehler. Ein Item-Bone kann zum Beispiel absichtlich einen Drehpunkt neben dem Modell haben.
+
+## Installation
+
+Fertige Windows-Version: unter [Releases](https://github.com/Momik-jpg/blockforge/releases) `blockforge.exe` herunterladen. Oder selbst bauen:
+
+```powershell
+git clone https://github.com/Momik-jpg/blockforge
+cd blockforge
+cargo build --release
+```
 
 ## Toolchain
 

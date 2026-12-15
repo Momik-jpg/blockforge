@@ -1,0 +1,12 @@
+[package]
+name = "blockforge"
+version = "0.1.0"
+edition = "2024"
+description = "Headless modeler for Minecraft GeckoLib models: text description in, .geo.json out"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+# no "color" feature: it pulls windows-sys, which needs dlltool on the windows-gnu toolchain
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+serde_json = { version = "1", features = ["preserve_order"] }

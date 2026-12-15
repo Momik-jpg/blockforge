@@ -57,6 +57,8 @@ pub fn data_json(m: &Model, diags: &[Diag], tex: Option<&Texture>) -> Value {
         .collect();
     json!({
         "name": m.name,
+        "uvw": m.tex_w,
+        "uvh": m.tex_h,
         "bones": bones,
         "animations": anims,
         "texture": tex.map(tex_json),

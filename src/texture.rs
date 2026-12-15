@@ -188,7 +188,8 @@ pub fn glowmask(m: &Model) -> Option<Texture> {
     if !m.look.cube_glow.values().any(|g| g.iter().any(|x| *x)) {
         return None;
     }
-    let mut t = Texture::new(m.tex_w, m.tex_h);
+    let d = density(m);
+    let mut t = Texture::new(m.tex_w * d, m.tex_h * d);
     for (bi, b) in m.bones.iter().enumerate() {
         for c in &b.cubes {
             for face in Face::ALL {
@@ -197,12 +198,7 @@ pub fn glowmask(m: &Model) -> Option<Texture> {
                 }
                 let Some(fm) = face_map(c, face) else { continue };
                 let col = face_color(m, bi, c, face);
-                let [x0, y0, w, h] = norm_rect(fm.rect);
-                for y in y0..y0 + h {
-                    for x in x0..x0 + w {
-                        t.set(x, y, [col[0], col[1], col[2], 255]);
-                    }
-                }
+                each_pixel(fm.rect, d, |x, y, _, _, _| t.set(x, y, [col[0], col[1], col[2], 255]));
             }
         }
     }
@@ -223,9 +219,31 @@ fn shade(c: Rgb, f: f64) -> [u8; 4] {
     [s(c[0]), s(c[1]), s(c[2]), 255]
 }
 
+/// Texture pixels per UV unit.
+pub fn density(m: &Model) -> u32 {
+    m.look.density.max(1)
+}
+
+/// Calls `f(x, y, tu, tv, border)` for every texture pixel of a face rect (in UV units),
+/// with tu/tv = 0..1 across the rect and `border` for the outermost pixel ring.
+fn each_pixel(rect: [f64; 4], d: u32, mut f: impl FnMut(i64, i64, f64, f64, bool)) {
+    let [x0, y0, w, h] = norm_rect(rect);
+    let d = d as i64;
+    let (px0, py0, pw, ph) = (x0 * d, y0 * d, w * d, h * d);
+    for y in py0..py0 + ph {
+        for x in px0..px0 + pw {
+            let tu = if pw > 1 { (x - px0) as f64 / (pw - 1) as f64 } else { 0.5 };
+            let tv = if ph > 1 { (y - py0) as f64 / (ph - 1) as f64 } else { 0.5 };
+            let border = x == px0 || y == py0 || x == px0 + pw - 1 || y == py0 + ph - 1;
+            f(x, y, tu, tv, border);
+        }
+    }
+}
+
 /// Paints the box-UV texture from the colours in the model.
 pub fn generate(m: &Model) -> Texture {
-    let mut t = Texture::new(m.tex_w, m.tex_h);
+    let d = density(m);
+    let mut t = Texture::new(m.tex_w * d, m.tex_h * d);
     // Mirrored cubes share the box UV of their source. The first cube that owns a UV spot paints
     // it; later cubes with the same spot and size (the mirror copies) must not paint over it.
     let mut painted: Vec<([u64; 2], [u64; 3])> = Vec::new();
@@ -241,17 +259,24 @@ pub fn generate(m: &Model) -> Texture {
             for face in Face::ALL {
                 let Some(fm) = face_map(c, face) else { continue };
                 let col = face_color(m, bi, c, face);
-                let [x0, y0, w, h] = norm_rect(fm.rect);
-                for y in y0..y0 + h {
-                    for x in x0..x0 + w {
-                        let mut f = 1.0 + m.look.noise * (hash(x, y, 7) * 2.0 - 1.0) * 0.5;
-                        let border = x == x0 || y == y0 || x == x0 + w - 1 || y == y0 + h - 1;
-                        if border {
-                            f *= 1.0 - m.look.edge * 0.5;
-                        }
-                        t.set(x, y, shade(col, f));
+                let glow = is_glow(m, bi, c, face);
+                // light from above: side faces fade from light (top) to dark (bottom)
+                let base = match face {
+                    Face::PosY => 1.0 + m.look.shade * 0.5,
+                    Face::NegY => 1.0 - m.look.shade * 0.5,
+                    _ => 1.0,
+                };
+                let side = !matches!(face, Face::PosY | Face::NegY);
+                each_pixel(fm.rect, d, |x, y, _tu, tv, border| {
+                    let mut f = base * (1.0 + m.look.noise * (hash(x, y, 7) * 2.0 - 1.0) * 0.5);
+                    if side && !glow {
+                        f *= 1.0 + m.look.shade * (0.5 - tv);
                     }
-                }
+                    if border && !glow {
+                        f *= 1.0 - m.look.edge * 0.5;
+                    }
+                    t.set(x, y, shade(col, f));
+                });
             }
         }
     }
@@ -324,9 +349,10 @@ pub fn for_model(m: &Model, base_dir: &Path) -> anyhow::Result<Texture> {
     match &m.look.file {
         Some(f) => {
             let t = Texture::load_png(&base_dir.join(f))?;
-            if (t.w, t.h) != (m.tex_w, m.tex_h) {
+            let k = t.w / m.tex_w.max(1);
+            if k == 0 || t.w != m.tex_w * k || t.h != m.tex_h * k {
                 anyhow::bail!(
-                    "Textur {f} ist {}x{}, im Modell steht texture {}x{}",
+                    "Textur {f} ist {}x{}, im Modell steht texture {}x{} (erlaubt sind ganze Vielfache)",
                     t.w,
                     t.h,
                     m.tex_w,
@@ -447,6 +473,18 @@ paint b.c front #00ff00 glow");
         assert_eq!(g.get(6, 6), [0, 255, 0, 255]); // front rect
         assert_eq!(g.get(1, 6)[3], 0); // +x rect stays transparent
         assert!(glowmask(&cube_model("")).is_none());
+    }
+
+    #[test]
+    fn density_doubles_pixels_and_shade_darkens_bottom() {
+        let m = cube_model("paint b.c all #808080
+style noise 0 edge 0 shade 0.4 density 2");
+        let t = generate(&m);
+        assert_eq!((t.w, t.h), (128, 128));
+        // front rect (UV 4,4 8x12) -> pixels 8..24 x 8..32: top lighter than bottom
+        let top = t.get(12, 8)[0];
+        let bottom = t.get(12, 31)[0];
+        assert!(top > bottom + 20, "{top} {bottom}");
     }
 
     #[test]

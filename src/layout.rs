@@ -24,7 +24,13 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                 m.tex_h = *h;
                 m.look.file = file.clone();
             }
-            Stmt::Style { noise, edge } => {
+            Stmt::Style { noise, edge, shade, density } => {
+                if let Some(s) = shade {
+                    m.look.shade = *s;
+                }
+                if let Some(d) = density {
+                    m.look.density = *d;
+                }
                 if let Some(n) = noise {
                     m.look.noise = *n;
                 }

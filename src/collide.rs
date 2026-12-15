@@ -58,6 +58,102 @@ fn obb(k: &[Vec3; 8]) -> Obb {
     Obb { c, axes, half, min_y: lo[1], lo, hi }
 }
 
+
+/// A visible gap: a corner of a contact face is more than this far (px) away from the parent part.
+pub const GAP_TOL: f64 = 0.5;
+
+/// Distance (px) from a point to the outside of a box (0 when inside).
+fn dist_out(o: &Obb, p: Vec3) -> f64 {
+    let d = sub(p, o.c);
+    let mut s = 0.0;
+    for k in 0..3 {
+        let e = (dot(d, o.axes[k]).abs() - o.half[k]).max(0.0);
+        s += e * e;
+    }
+    s.sqrt()
+}
+
+/// (bone, cube, corners, box) for every cube in a pose.
+fn parts(m: &Model, pose: &Pose) -> Vec<(usize, usize, [Vec3; 8], Obb)> {
+    let mats = bone_matrices(m, pose);
+    let mut out = Vec::new();
+    for (bi, b) in m.bones.iter().enumerate() {
+        for ci in 0..b.cubes.len() {
+            let k = cube_corners(m, &mats, bi, ci);
+            out.push((bi, ci, k, obb(&k)));
+        }
+    }
+    out
+}
+
+/// Contact faces: (child part, parent part, the 4 corner indices of the child face that lies flat
+/// on the parent part) in the layout as written (bone rest rotations left out). These must stay shut.
+fn joints(m: &Model) -> Vec<(usize, usize, [usize; 4])> {
+    let mut flat = m.clone();
+    for b in &mut flat.bones {
+        b.rotation = [0.0; 3];
+    }
+    let ps = parts(&flat, &Pose::new());
+    let mut out = Vec::new();
+    for (i, a) in ps.iter().enumerate() {
+        let Some(parent) = m.bones[a.0].parent.as_ref().and_then(|p| m.bone_index(p)) else { continue };
+        for (j, b) in ps.iter().enumerate() {
+            if b.0 != parent {
+                continue;
+            }
+            // a joint seam is the face the bone turns around: its pivot lies on that face
+            // (tail root, top of a leg). Limbs that only lie next to the body are free to swing away.
+            let pivot = m.bones[a.0].pivot;
+            for (_, face) in crate::render::FACES {
+                if !face.iter().all(|&k| dist_out(&b.3, a.2[k]) <= 0.05) {
+                    continue;
+                }
+                let c = [a.2[face[0]], a.2[face[1]], a.2[face[3]]];
+                let n = cross(sub(c[1], c[0]), sub(c[2], c[0]));
+                let l = len(n);
+                if l < 1e-9 || (dot(sub(pivot, c[0]), n) / l).abs() > 1.0 {
+                    continue;
+                }
+                out.push((i, j, face));
+            }
+        }
+    }
+    out
+}
+
+/// Widest opening (px) of a contact face against its parent part in a pose.
+fn opening(ps: &[(usize, usize, [Vec3; 8], Obb)], i: usize, j: usize, face: [usize; 4]) -> f64 {
+    face.iter().map(|&k| dist_out(&ps[j].3, ps[i].2[k])).fold(0.0, f64::max)
+}
+
+/// Joints that are shut in the layout but open in the rest pose (a bone rotation lifts a part off).
+pub fn rest_gaps(m: &Model) -> Vec<Diag> {
+    let rest = parts(m, &Pose::new());
+    let mut d = Vec::new();
+    let mut seen: Vec<usize> = Vec::new();
+    for (i, j, face) in joints(m) {
+        let open = opening(&rest, i, j, face);
+        if open > GAP_TOL && !seen.contains(&rest[i].0) {
+            seen.push(rest[i].0);
+            let b = &m.bones[rest[i].0];
+            d.push(Diag {
+                level: Level::Warn,
+                line: b.line,
+                code: "gap",
+                msg: format!(
+                    "Lücke am Gelenk: {}.{} steht {:.1} px von {} ab, weil «{}» gedreht ist. Würfel 1–2 px in den Eltern-Teil hineinziehen oder den Pivot an die Kante legen.",
+                    b.name,
+                    b.cubes[rest[i].1].name,
+                    open,
+                    m.bones[rest[j].0].name,
+                    b.name
+                ),
+            });
+        }
+    }
+    d
+}
+
 /// Depth of overlap (px) between two boxes, or None if they don't overlap.
 fn penetration(a: &Obb, b: &Obb) -> Option<f64> {
     for i in 0..3 {
@@ -105,7 +201,7 @@ fn boxes(m: &Model, pose: &Pose) -> Vec<(usize, usize, Obb)> {
 }
 
 pub fn check(m: &Model) -> Vec<Diag> {
-    let mut d = Vec::new();
+    let mut d = rest_gaps(m);
     if m.animations.is_empty() {
         return d;
     }
@@ -137,14 +233,28 @@ pub fn check(m: &Model) -> Vec<Diag> {
         format!("{}.{}", m.bones[*bi].name, m.bones[*bi].cubes[*ci].name)
     };
 
+    let joint_faces = joints(m);
+    let rest_parts = parts(m, &Pose::new());
     for a in &m.animations {
         let steps = ((a.length * 20.0).ceil() as usize).clamp(16, 400);
+        let mut gap_at: Option<(f64, usize, usize)> = None;
         // worst moment per cube pair: (depth, time)
         let mut worst: Vec<(usize, usize, f64, f64)> = Vec::new();
         let mut ground: Option<(f64, f64, usize)> = None;
         for s in 0..=steps {
             let t = a.length * s as f64 / steps as f64;
             let now = boxes(m, &anim::pose_at(a, t));
+            if gap_at.is_none() && !joint_faces.is_empty() {
+                let pnow = parts(m, &anim::pose_at(a, t));
+                for &(i, j, face) in &joint_faces {
+                    // only joints that are shut at rest, so this and rest_gaps don't double up;
+                    // at a joint the limb turns around a pivot, so allow the joint tolerance
+                    if opening(&rest_parts, i, j, face) <= GAP_TOL && opening(&pnow, i, j, face) > JOINT_TOL {
+                        gap_at = Some((t, i, j));
+                        break;
+                    }
+                }
+            }
             for i in 0..n {
                 if stands {
                     let below = -now[i].2.min_y;
@@ -196,6 +306,20 @@ pub fn check(m: &Model) -> Vec<Diag> {
                 msg: format!("Animation «{}»: noch {} weitere Überschneidungen", a.name, worst.len() - MAX),
             });
         }
+        if let Some((t, i, j)) = gap_at {
+            d.push(Diag {
+                level: Level::Warn,
+                line: a.line,
+                code: "anim-gap",
+                msg: format!(
+                    "Animation «{}» bei {:.2} s: zwischen {} und {} öffnet sich eine Lücke",
+                    a.name,
+                    t,
+                    name(i),
+                    m.bones[rest[j].0].name
+                ),
+            });
+        }
         if let Some((below, t, i)) = ground {
             d.push(Diag {
                 level: Level::Warn,
@@ -244,6 +368,21 @@ mod tests {
         let c = codes("bone head parent body pivot 0 24 0\ncube skull size 8 8 8 above body.torso\ncube snout size 4 3 3 from -2 24 -5\n\
                        bone hat parent head pivot 0 32 0\ncube h size 6 2 6 from -3 31 -3\nanim nod length 1\nkey head rot 0 0 0 0\nkey head rot 1 10 0 0\n");
         assert!(c.iter().all(|x| !x.contains("hat.h")), "{c:?}");
+    }
+
+    #[test]
+    fn tail_rotated_off_the_body_is_a_gap() {
+        // the Living Fox v1 bug: tail pivot in the middle of its root face, rotated 20°
+        let src = "bone body pivot 0 9 0
+cube torso size 6 6 11 from -3 6 -5.5
+                   bone tail parent body pivot 0 10 5.5 rotate 20 0 0
+cube tail size 4 4 8 from -2 8 5.5
+";
+        let m = crate::compile(src).unwrap();
+        assert!(check(&m).iter().any(|d| d.code == "gap"), "{:#?}", check(&m));
+        // embedded 1.5 px into the body: closed
+        let ok = src.replace("from -2 8 5.5", "from -2 8 4");
+        assert!(!check(&crate::compile(&ok).unwrap()).iter().any(|d| d.code == "gap"));
     }
 
     #[test]

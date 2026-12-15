@@ -347,7 +347,9 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
                     (Some(tx), Some(uv)) => {
                         let u = w0 * uv[0][0] + w1 * uv[1][0] + w2 * uv[2][0];
                         let v = w0 * uv[0][1] + w1 * uv[1][1] + w2 * uv[2][1];
-                        let texel = tx.get(u.floor() as i64, v.floor() as i64);
+                        // texture may be finer than the UV space (density > 1)
+                        let (sx, sy) = (tx.w as f64 / m.tex_w.max(1) as f64, tx.h as f64 / m.tex_h.max(1) as f64);
+                        let texel = tx.get((u * sx).floor() as i64, (v * sy).floor() as i64);
                         if texel[3] < 128 {
                             continue; // transparent texel: a hole, like cutout rendering
                         }

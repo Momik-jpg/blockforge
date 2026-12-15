@@ -53,6 +53,10 @@ pub struct Look {
     pub noise: f64,
     /// 0..1, darker 1-texel border on every face
     pub edge: f64,
+    /// 0..1, side faces lighter at the top and darker at the bottom, tops lighter, bottoms darker
+    pub shade: f64,
+    /// texture pixels per UV unit (UMR "HD density 2" = 2); 0 or 1 = normal
+    pub density: u32,
     /// Existing PNG to use instead of generating one (path as written in the `.bf`).
     pub file: Option<String>,
 }

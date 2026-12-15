@@ -227,6 +227,36 @@ fn hash(x: i64, y: i64, salt: u64) -> f64 {
     (h % 10_000) as f64 / 10_000.0
 }
 
+/// Smooth value noise on a grid of `cell` pixels (bilinear between hashed corners), 0..1.
+fn value_noise(x: i64, y: i64, cell: i64, salt: u64) -> f64 {
+    let cell = cell.max(1);
+    let (cx, cy) = (x.div_euclid(cell), y.div_euclid(cell));
+    let (fx, fy) = (x.rem_euclid(cell) as f64 / cell as f64, y.rem_euclid(cell) as f64 / cell as f64);
+    let s = |t: f64| t * t * (3.0 - 2.0 * t);
+    let (sx, sy) = (s(fx), s(fy));
+    let a = hash(cx, cy, salt) * (1.0 - sx) + hash(cx + 1, cy, salt) * sx;
+    let b = hash(cx, cy + 1, salt) * (1.0 - sx) + hash(cx + 1, cy + 1, salt) * sx;
+    a * (1.0 - sy) + b * sy
+}
+
+/// Brightness factor for a fur texel. Each pixel column is a run of strands of random length
+/// along v: dark at the root, light at the tip, each strand with its own tone. On top of that,
+/// soft clumps give the coat patches of lighter and darker fur. `d` = texels per UV unit.
+fn fur_factor(fur: f64, x: i64, y: i64, d: i64) -> f64 {
+    // short strands (1-2 UV units), each column starts at its own offset so the tips form
+    // a broken, scale-like pattern instead of long continuous grain
+    let len = (d + (hash(x, 0, 21) * d as f64) as i64).max(2);
+    let off = (hash(x, 1, 23) * len as f64) as i64;
+    let k = (y + off).rem_euclid(len);
+    let seg = (y + off).div_euclid(len);
+    let t = k as f64 / (len - 1) as f64; // 0 = root, 1 = tip
+    let strand = hash(x, seg, 11) * 2.0 - 1.0;
+    // two octaves of soft clumps: big patches and smaller tufts
+    let clump = (value_noise(x, y, 4 * d, 31) * 0.6 + value_noise(x, y, d + 1, 33) * 0.4) * 2.0 - 1.0;
+    let crease = if hash(x, seg, 37) < 0.08 { -1.0 } else { 0.0 };
+    1.0 + fur * (0.07 * strand + 0.26 * (t - 0.5) + 0.24 * clump + 0.12 * crease)
+}
+
 fn shade(c: Rgb, f: f64) -> [u8; 4] {
     let s = |v: u8| (v as f64 * f).round().clamp(0.0, 255.0) as u8;
     [s(c[0]), s(c[1]), s(c[2]), 255]
@@ -283,9 +313,8 @@ pub fn generate(m: &Model) -> Texture {
                 let dd = d as i64;
                 each_pixel(fm.rect, d, |x, y, _tu, tv, border| {
                     let mut f = base * (1.0 + m.look.noise * (hash(x, y, 7) * 2.0 - 1.0) * 0.5);
-                    // fur: strands along v, a column hash that changes every few pixels
                     if m.look.fur > 0.0 && !glow {
-                        f *= 1.0 + m.look.fur * 0.35 * (hash(x, y / (3 * dd), 11) * 2.0 - 1.0);
+                        f *= fur_factor(m.look.fur, x, y, dd);
                     }
                     if side && !glow {
                         f *= 1.0 + m.look.shade * (0.5 - tv);
@@ -310,7 +339,11 @@ pub fn generate(m: &Model) -> Texture {
                 let (pw, ph) = ((mk.rect[2] * dd).round() as i64, (mk.rect[3] * dd).round() as i64);
                 for y in py0..py0 + ph {
                     for x in px0..px0 + pw {
-                        let f = if mk.glow { 1.0 } else { 1.0 + m.look.noise * (hash(x, y, 13) * 2.0 - 1.0) * 0.3 };
+                        let mut f = if mk.glow { 1.0 } else { 1.0 + m.look.noise * (hash(x, y, 13) * 2.0 - 1.0) * 0.3 };
+                        // larger fur patches (belly, back stripe) keep the strand look; small details stay crisp
+                        if !mk.glow && m.look.fur > 0.0 && pw.min(ph) >= 2 * d as i64 {
+                            f *= fur_factor(m.look.fur * 0.7, x, y, d as i64);
+                        }
                         t.set(x, y, shade(mk.color, f));
                         if mk.glow {
                             t.set_emit(x, y);

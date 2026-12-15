@@ -1,0 +1,142 @@
+//! Browser viewer: `web` writes one self-contained HTML file, `serve` runs a tiny local server
+//! that recompiles the `.bf` on every poll, so saved changes show up live.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::Path;
+
+use serde_json::{json, Value};
+
+use crate::model::{Channel, LoopMode, Model};
+use crate::validate::{self, Diag};
+
+const TEMPLATE: &str = include_str!("viewer.html");
+
+pub fn data_json(m: &Model, diags: &[Diag]) -> Value {
+    let bones: Vec<Value> = m
+        .bones
+        .iter()
+        .map(|b| {
+            json!({
+                "name": b.name,
+                "parent": b.parent,
+                "pivot": b.pivot,
+                "rotation": b.rotation,
+                "cubes": b.cubes.iter().map(|c| json!({
+                    "from": c.from, "size": c.size, "pivot": c.pivot,
+                    "rotation": c.rotation, "inflate": c.inflate
+                })).collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    let anims: Vec<Value> = m
+        .animations
+        .iter()
+        .map(|a| {
+            json!({
+                "name": a.name,
+                "length": a.length,
+                "loop": match a.loop_mode { LoopMode::Loop => "loop", LoopMode::Once => "once", LoopMode::Hold => "hold" },
+                "tracks": a.tracks.iter().map(|t| json!({
+                    "bone": t.bone,
+                    "channel": match t.channel { Channel::Rotation => "rotation", Channel::Position => "position", Channel::Scale => "scale" },
+                    "keys": t.keys.iter().map(|k| json!({ "t": k.time, "v": k.value, "ease": k.ease })).collect::<Vec<_>>()
+                })).collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    json!({
+        "name": m.name,
+        "bones": bones,
+        "animations": anims,
+        "diags": diags.iter().map(|d| d.to_string()).collect::<Vec<_>>()
+    })
+}
+
+fn page(data: &Value, live: bool) -> String {
+    // "</" inside a <script> block would end it early
+    let data = data.to_string().replace("</", "<\\/");
+    TEMPLATE
+        .replacen("/*BF_DATA*/null", &data, 1)
+        .replacen("/*BF_LIVE*/false", if live { "true" } else { "false" }, 1)
+}
+
+pub fn static_page(m: &Model, diags: &[Diag]) -> String {
+    page(&data_json(m, diags), false)
+}
+
+fn current(path: &Path) -> Value {
+    match crate::load(path) {
+        Ok(m) => {
+            let d = validate::check(&m);
+            data_json(&m, &d)
+        }
+        Err(e) => json!({ "error": format!("{e:#}") }),
+    }
+}
+
+/// Serves the live viewer on 127.0.0.1 only. Runs until the process is stopped (Ctrl+C).
+pub fn serve(path: &Path, port: u16) -> anyhow::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .map_err(|e| anyhow::anyhow!("Port {port} ist belegt oder gesperrt ({e}). Anderen Port mit --port wählen."))?;
+    println!("Live-Ansicht: http://127.0.0.1:{port}/");
+    println!("Datei: {} – speichern genügt, der Browser aktualisiert sich. Beenden mit Ctrl+C.", path.display());
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { continue };
+        let mut first = String::new();
+        let mut reader = BufReader::new(&stream);
+        if reader.read_line(&mut first).is_err() {
+            continue;
+        }
+        // drain headers
+        let mut line = String::new();
+        while reader.read_line(&mut line).map(|n| n > 2).unwrap_or(false) {
+            line.clear();
+        }
+        let target = first.split_whitespace().nth(1).unwrap_or("/");
+        let (status, ctype, body) = match target {
+            "/" | "/index.html" => {
+                let d = current(path);
+                let body = if d.get("error").is_some() {
+                    // still show the page; the poll will display the error
+                    page(&json!({"name": "Fehler", "bones": [], "animations": [], "diags": [d["error"].as_str().unwrap_or("")]}), true)
+                } else {
+                    page(&d, true)
+                };
+                ("200 OK", "text/html; charset=utf-8", body)
+            }
+            "/model.json" => ("200 OK", "application/json; charset=utf-8", current(path).to_string()),
+            _ => ("404 Not Found", "text/plain; charset=utf-8", "nicht gefunden".to_string()),
+        };
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(body.as_bytes()));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_embeds_model_and_escapes_script_end() {
+        let m = crate::compile("model x\nbone b\ncube c size 1 1 1 at 0 0 0\nanim a length 1\nevent 0 </script>").unwrap();
+        let html = static_page(&m, &[]);
+        assert!(html.contains("\"name\":\"x\""));
+        assert!(!html.contains("/*BF_DATA*/null"));
+        assert!(html.contains("const LIVE = false"));
+        // the event text is not in the viewer data, but nothing may break the script block
+        assert_eq!(html.matches("</script>").count(), 1);
+    }
+
+    #[test]
+    fn data_contains_animation_tracks() {
+        let m = crate::compile("model x\nbone b\ncube c size 1 1 1 at 0 0 0\nanim walk length 1 loop\nswing b rot x 20").unwrap();
+        let d = data_json(&m, &[]);
+        assert_eq!(d["animations"][0]["loop"], json!("loop"));
+        assert_eq!(d["animations"][0]["tracks"][0]["keys"].as_array().unwrap().len(), 9);
+    }
+}

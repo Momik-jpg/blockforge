@@ -220,6 +220,34 @@ pub fn check(m: &Model) -> Vec<Diag> {
         }
     }
 
+    // 6. animations
+    for a in &m.animations {
+        if a.tracks.is_empty() && a.sounds.is_empty() && a.events.is_empty() {
+            push(Level::Warn, a.line, "anim-empty", format!("Animation «{}» bewegt nichts", a.name));
+        }
+        for tr in &a.tracks {
+            let line = tr.keys.first().and_then(|k| k.line);
+            if m.bone(&tr.bone).is_none() {
+                push(
+                    Level::Error,
+                    line,
+                    "anim-bone",
+                    format!("Animation «{}»: Bone «{}» gibt es im Modell nicht", a.name, tr.bone),
+                );
+            }
+            if tr.channel == crate::model::Channel::Scale
+                && tr.keys.iter().any(|k| k.value.iter().any(|v| *v == 0.0))
+            {
+                push(
+                    Level::Warn,
+                    line,
+                    "anim-scale",
+                    format!("Animation «{}»: scale 0 bei «{}» lässt den Bone verschwinden", a.name, tr.bone),
+                );
+            }
+        }
+    }
+
     d.sort_by_key(|x| std::cmp::Reverse(x.level));
     d
 }

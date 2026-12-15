@@ -1,6 +1,6 @@
 //! Turns parsed statements into a `Model`: resolves relative placement and mirroring.
 
-use crate::model::{Bone, Cube, Model, Uv, Vec3};
+use crate::model::{Animation, Bone, Channel, Cube, Key, Model, Track, Uv, Vec3};
 use crate::parse::{err, BfError, CubeRef, Line, Place, Stmt};
 
 pub fn build(lines: &[Line]) -> Result<Model, BfError> {
@@ -10,6 +10,7 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
         tex_h: 64,
         bones: Vec::new(),
         has_mesh: false,
+        animations: Vec::new(),
     };
     // source bone -> mirrored bone, so mirrored children can follow mirrored parents
     let mut mirrored: Vec<(String, String)> = Vec::new();
@@ -139,9 +140,92 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                 mirrored.push((src.clone(), dst.clone()));
             }
             Stmt::UvAuto => {} // cubes without uv are always packed automatically
+            Stmt::Anim { name, length, loop_mode } => {
+                if m.animations.iter().any(|a| &a.name == name) {
+                    return err(l.no, format!("Animation «{name}» gibt es schon"));
+                }
+                m.animations.push(Animation {
+                    name: name.clone(),
+                    length: *length,
+                    loop_mode: *loop_mode,
+                    tracks: Vec::new(),
+                    sounds: Vec::new(),
+                    events: Vec::new(),
+                    line: Some(l.no),
+                });
+            }
+            Stmt::Key { bone, channel, time, value, ease } => {
+                let a = current_anim(&mut m, l.no)?;
+                check_time(a, *time, l.no)?;
+                add_key(a, bone, *channel, Key { time: *time, value: *value, ease: ease.clone(), line: Some(l.no) }, l.no)?;
+            }
+            Stmt::Swing { bone, channel, axis, amp, phase, offset } => {
+                let a = current_anim(&mut m, l.no)?;
+                let len = a.length;
+                const STEPS: usize = 8;
+                for i in 0..=STEPS {
+                    let f = i as f64 / STEPS as f64;
+                    let mut v = if *channel == Channel::Scale { [1.0; 3] } else { [0.0; 3] };
+                    v[*axis] = offset + amp * (std::f64::consts::TAU * (f + phase)).sin();
+                    let v = v.map(|x| (x * 1000.0).round() / 1000.0 + 0.0);
+                    let ease = if i == 0 { "linear" } else { "catmullrom" };
+                    add_key(a, bone, *channel, Key { time: f * len, value: v, ease: ease.into(), line: Some(l.no) }, l.no)?;
+                }
+            }
+            Stmt::Sound { time, id } => {
+                let a = current_anim(&mut m, l.no)?;
+                check_time(a, *time, l.no)?;
+                if a.sounds.iter().any(|(t, _)| t == time) {
+                    return err(l.no, "zu dieser Zeit gibt es schon einen Sound (GeckoLib erlaubt nur einen)");
+                }
+                a.sounds.push((*time, id.clone()));
+            }
+            Stmt::Event { time, text } => {
+                let a = current_anim(&mut m, l.no)?;
+                check_time(a, *time, l.no)?;
+                match a.events.iter_mut().find(|(t, _)| t == time) {
+                    // GeckoLib reads one string per timestamp: join with ';'
+                    Some((_, s)) => {
+                        s.push(';');
+                        s.push_str(text);
+                    }
+                    None => a.events.push((*time, text.clone())),
+                }
+            }
         }
     }
     Ok(m)
+}
+
+fn current_anim(m: &mut Model, line: usize) -> Result<&mut Animation, BfError> {
+    match m.animations.last_mut() {
+        Some(a) => Ok(a),
+        None => err(line, "vorher fehlt eine Zeile «anim <name> length <sekunden>»"),
+    }
+}
+
+fn check_time(a: &Animation, t: f64, line: usize) -> Result<(), BfError> {
+    if t < 0.0 || t > a.length + 1e-9 {
+        return err(line, format!("Zeit {t} liegt ausserhalb der Animation (0 bis {})", a.length));
+    }
+    Ok(())
+}
+
+fn add_key(a: &mut Animation, bone: &str, channel: Channel, key: Key, line: usize) -> Result<(), BfError> {
+    let idx = match a.tracks.iter().position(|t| t.bone == bone && t.channel == channel) {
+        Some(i) => i,
+        None => {
+            a.tracks.push(Track { bone: bone.to_string(), channel, keys: Vec::new() });
+            a.tracks.len() - 1
+        }
+    };
+    let track = &mut a.tracks[idx];
+    if track.keys.iter().any(|k| (k.time - key.time).abs() < 1e-9) {
+        return err(line, format!("{bone} {}: zur Zeit {} gibt es schon einen Keyframe", channel.json_key(), key.time));
+    }
+    let pos = track.keys.iter().position(|k| k.time > key.time).unwrap_or(track.keys.len());
+    track.keys.insert(pos, key);
+    Ok(())
 }
 
 /// Mirror across the YZ plane (x -> -x).

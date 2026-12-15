@@ -54,6 +54,36 @@ Seiten: `top bottom front back +x -x +y -y +z -z`
 
 **Links und rechts:** Der Mob schaut nach `front` (−z). Seine **rechte** Seite ist deshalb **+x**, die linke −x, so wie bei `geometry.humanoid` in Bedrock. Liegt ein Bone mit «right» oder «left» im Namen auf der falschen Seite, meldet `check` die Warnung `side-name`.
 
+## Animationen
+
+Animationen stehen in derselben `.bf`-Datei. Die Werte sind wie in Blockbench: Rotation in Grad, Position in Pixeln, Scale als Faktor. `build` schreibt zusätzlich `<modell>.animation.json`. Beim Export werden Rotation x/y und Position x automatisch für das Bedrock-Format umgedreht.
+
+| Befehl | Bedeutung |
+|---|---|
+| `anim <name> length <s> [loop\|once\|hold]` | Neue Animation, in der Datei `animation.<modell>.<name>` |
+| `key <bone> rot\|pos\|scale <zeit> x y z [ease <name>]` | Keyframe. Bei `scale` reicht eine Zahl. |
+| `swing <bone> rot\|pos\|scale <x\|y\|z> <ausschlag> [phase p] [offset o]` | Sinus-Schwingung über die ganze Länge, z. B. Arme beim Laufen. `phase 0.5` = gegenläufig. |
+| `sound <zeit> <modid:sound>` | Sound-Keyframe (braucht einen Handler im Mod) |
+| `event <zeit> <text>` | Custom-Instruction-Keyframe für GeckoLib |
+
+`ease` gilt für den Übergang **zu** diesem Keyframe. Erlaubt sind `linear`, `step`, `catmullrom` und alle `easeIn…/easeOut…/easeInOut…` mit Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic und Bounce.
+
+## Live-Ansicht im Browser
+
+```powershell
+.\target\release\blockforge.exe serve examples\test_mob.bf
+```
+
+Danach `http://127.0.0.1:8765/` im Browser öffnen. Die Seite zeigt das Modell in 3D und spielt die Animationen ab. Sobald die `.bf` gespeichert wird, aktualisiert sie sich von selbst. Der Server ist nur auf diesem PC erreichbar. Beenden mit Ctrl+C.
+
+`web` schreibt dasselbe als einzelne HTML-Datei, die ohne Server und ohne Internet funktioniert, aber nicht live:
+
+```powershell
+.\target\release\blockforge.exe web examples\test_mob.bf
+```
+
+Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --anim walk --time 0.25`.
+
 ## Prüfregeln (`check`)
 
 | Code | Stufe | Was |
@@ -66,6 +96,9 @@ Seiten: `top bottom front back +x -x +y -y +z -z`
 | `pivot` | Warnung | Das Gelenk liegt weder bei den eigenen Würfeln noch bei denen der Kinder |
 | `special-name` | Warnung | `Head` statt `head`, `armorhead` statt `armorHead` |
 | `empty-bone` | Warnung | Bone ohne Würfel und ohne Kinder |
+| `side-name` | Warnung | Bone mit «right» oder «left» im Namen liegt auf der falschen Seite |
+| `anim-bone` | Fehler | Animation bewegt einen Bone, den es nicht gibt |
+| `anim-empty`, `anim-scale` | Warnung | Leere Animation, oder Scale 0 lässt einen Bone verschwinden |
 
 Warnungen sind Hinweise und nicht immer Fehler. Ein Item-Bone kann zum Beispiel absichtlich einen Drehpunkt neben dem Modell haben.
 

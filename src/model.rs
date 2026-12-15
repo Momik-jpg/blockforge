@@ -12,6 +12,63 @@ pub struct Model {
     pub bones: Vec<Bone>,
     /// Set when an imported file contains a `poly_mesh`; GeckoLib does not render meshes.
     pub has_mesh: bool,
+    pub animations: Vec<Animation>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoopMode {
+    Loop,
+    Once,
+    Hold,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Channel {
+    Rotation,
+    Position,
+    Scale,
+}
+
+impl Channel {
+    pub fn json_key(self) -> &'static str {
+        match self {
+            Channel::Rotation => "rotation",
+            Channel::Position => "position",
+            Channel::Scale => "scale",
+        }
+    }
+}
+
+/// One keyframe in editor space (rotation in degrees, position in pixels, scale as factor).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Key {
+    pub time: f64,
+    pub value: Vec3,
+    /// Easing of the transition *into* this keyframe (GeckoLib semantics).
+    pub ease: String,
+    pub line: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub bone: String,
+    pub channel: Channel,
+    /// Sorted by time.
+    pub keys: Vec<Key>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Animation {
+    /// Short name as written in the `.bf`; the JSON key is `animation.<model>.<name>`.
+    pub name: String,
+    pub length: f64,
+    pub loop_mode: LoopMode,
+    pub tracks: Vec<Track>,
+    /// (time, sound id) – needs a keyframe handler in the mod.
+    pub sounds: Vec<(f64, String)>,
+    /// (time, instruction text) – GeckoLib custom instruction keyframes.
+    pub events: Vec<(f64, String)>,
+    pub line: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

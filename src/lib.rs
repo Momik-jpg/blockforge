@@ -1,5 +1,6 @@
 //! blockforge – headless modeler for Minecraft GeckoLib models.
 
+pub mod anim;
 pub mod export {
     pub mod geo;
 }
@@ -9,6 +10,7 @@ pub mod parse;
 pub mod render;
 pub mod uv;
 pub mod validate;
+pub mod web;
 
 use model::Model;
 

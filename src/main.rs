@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
-use blockforge::{export::geo, load, model::Model, render, validate};
+use blockforge::{anim, export::geo, load, model::Model, render, validate, web};
 
 #[derive(Parser)]
 #[command(name = "blockforge", version, about = "GeckoLib-Modelle aus einer Textbeschreibung bauen")]
@@ -58,7 +58,36 @@ enum Cmd {
         /// Kantenlänge pro Ansicht in Pixeln
         #[arg(long, default_value_t = 256)]
         size: u32,
+        /// Pose aus dieser Animation nehmen (Name wie in der .bf)
+        #[arg(long)]
+        anim: Option<String>,
+        /// Zeitpunkt in Sekunden für --anim
+        #[arg(long, default_value_t = 0.0)]
+        time: f64,
     },
+    /// Eine HTML-Datei mit 3D-Ansicht und Animations-Player (ohne Internet, ohne Server)
+    Web {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Live-Ansicht im Browser: lädt neu, sobald die .bf gespeichert wird (nur auf diesem PC erreichbar)
+    Serve {
+        input: PathBuf,
+        #[arg(long, default_value_t = 8765)]
+        port: u16,
+    },
+}
+
+fn write_file(path: &Path, text: &str) -> anyhow::Result<()> {
+    if let Some(dir) = path.parent() {
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir)?;
+        }
+    }
+    std::fs::write(path, text)?;
+    println!("geschrieben: {}", path.display());
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -83,25 +112,28 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 eprintln!("Abgebrochen. Probleme beheben oder bei reinen Warnungen --force verwenden.");
                 return Ok(ExitCode::from(1));
             }
-            let path = match (out, assets, modid) {
-                (Some(o), _, _) => o,
-                (None, Some(a), Some(id)) => {
-                    let dir = match target {
-                        Target::Gl4 => a.join("assets").join(&id).join("geo"),
-                        Target::Gl5 => a.join("assets").join(&id).join("geckolib").join("models"),
-                    };
-                    dir.join(format!("{}.geo.json", m.name))
+            let (path, anim_path) = match (out, assets, modid) {
+                (Some(o), _, _) => {
+                    let dir = o.parent().unwrap_or(Path::new(".")).to_path_buf();
+                    (o, dir.join(format!("{}.animation.json", m.name)))
                 }
-                _ => input
-                    .parent()
-                    .unwrap_or(Path::new("."))
-                    .join(format!("{}.geo.json", m.name)),
+                (None, Some(a), Some(id)) => {
+                    let base = a.join("assets").join(&id);
+                    let (geo_dir, anim_dir) = match target {
+                        Target::Gl4 => (base.join("geo"), base.join("animations")),
+                        Target::Gl5 => (base.join("geckolib").join("models"), base.join("geckolib").join("animations")),
+                    };
+                    (geo_dir.join(format!("{}.geo.json", m.name)), anim_dir.join(format!("{}.animation.json", m.name)))
+                }
+                _ => {
+                    let dir = input.parent().unwrap_or(Path::new("."));
+                    (dir.join(format!("{}.geo.json", m.name)), dir.join(format!("{}.animation.json", m.name)))
+                }
             };
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
+            write_file(&path, &geo::pretty(&geo::to_json(&m)))?;
+            if !m.animations.is_empty() {
+                write_file(&anim_path, &geo::pretty(&anim::to_json(&m)))?;
             }
-            std::fs::write(&path, geo::pretty(&geo::to_json(&m)))?;
-            println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Check { input } => {
@@ -118,9 +150,38 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             info(&load(&input)?);
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Render { input, out, view, pose, size } => {
+        Cmd::Web { input, out } => {
             let m = load(&input)?;
-            let pose = render::parse_pose(&pose).map_err(anyhow::Error::msg)?;
+            let diags = validate::check(&m);
+            let path = out.unwrap_or_else(|| {
+                input.parent().unwrap_or(Path::new(".")).join(format!("{}.html", m.name))
+            });
+            write_file(&path, &web::static_page(&m, &diags))?;
+            println!("Im Browser öffnen: {}", path.display());
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Serve { input, port } => {
+            web::serve(&input, port)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Render { input, out, view, pose: pose_args, size, anim: anim_name, time } => {
+            let m = load(&input)?;
+            let mut pose = render::Pose::new();
+            if let Some(n) = &anim_name {
+                let a = m
+                    .animations
+                    .iter()
+                    .find(|a| &a.name == n)
+                    .ok_or_else(|| anyhow::anyhow!("Animation «{n}» gibt es nicht"))?;
+                pose = anim::pose_at(a, time);
+            }
+            // explicit --pose rotations are added on top of the animation
+            for (bone, extra) in render::parse_pose(&pose_args).map_err(anyhow::Error::msg)? {
+                let p = pose.entry(bone).or_default();
+                for i in 0..3 {
+                    p.rot[i] += extra.rot[i];
+                }
+            }
             for name in pose.keys() {
                 if m.bone(name).is_none() {
                     anyhow::bail!("Pose für unbekannten Bone «{name}»");

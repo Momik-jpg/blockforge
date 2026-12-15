@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::model::Vec3;
+use crate::model::{Channel, LoopMode, Vec3};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BfError {
@@ -108,6 +108,53 @@ pub enum Stmt {
     Cube(CubeStmt),
     Mirror { src: String, dst: String },
     UvAuto,
+    Anim {
+        name: String,
+        length: f64,
+        loop_mode: LoopMode,
+    },
+    Key {
+        bone: String,
+        channel: Channel,
+        time: f64,
+        value: Vec3,
+        ease: String,
+    },
+    /// Sine swing over the whole animation, e.g. arms in a walk cycle.
+    Swing {
+        bone: String,
+        channel: Channel,
+        axis: usize,
+        amp: f64,
+        phase: f64,
+        offset: f64,
+    },
+    Sound { time: f64, id: String },
+    Event { time: f64, text: String },
+}
+
+/// Easing names GeckoLib 4 and 5 know (formats.md §3.2), plus `step` handled by blockforge.
+pub const EASINGS: &[&str] = &[
+    "linear", "step", "catmullrom",
+    "easeInSine", "easeOutSine", "easeInOutSine",
+    "easeInQuad", "easeOutQuad", "easeInOutQuad",
+    "easeInCubic", "easeOutCubic", "easeInOutCubic",
+    "easeInQuart", "easeOutQuart", "easeInOutQuart",
+    "easeInQuint", "easeOutQuint", "easeInOutQuint",
+    "easeInExpo", "easeOutExpo", "easeInOutExpo",
+    "easeInCirc", "easeOutCirc", "easeInOutCirc",
+    "easeInBack", "easeOutBack", "easeInOutBack",
+    "easeInElastic", "easeOutElastic", "easeInOutElastic",
+    "easeInBounce", "easeOutBounce", "easeInOutBounce",
+];
+
+fn channel(t: &mut Toks) -> Result<Channel, BfError> {
+    match t.word("Kanal (rot, pos oder scale)")? {
+        "rot" | "rotation" => Ok(Channel::Rotation),
+        "pos" | "position" => Ok(Channel::Position),
+        "scale" => Ok(Channel::Scale),
+        o => err(t.line, format!("Kanal «{o}» unbekannt (rot, pos oder scale)")),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -261,6 +308,88 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 t.done()?;
                 Stmt::UvAuto
             }
+            "anim" => {
+                let n = name(&mut t, "Animationsname")?;
+                match t.next() {
+                    Some("length") => {}
+                    _ => return err(no, "erwartet: anim <name> length <sekunden> [loop|once|hold]"),
+                }
+                let length = t.num("length")?;
+                if length <= 0.0 {
+                    return err(no, "length muss grösser als 0 sein");
+                }
+                let loop_mode = match t.next() {
+                    None | Some("once") => LoopMode::Once,
+                    Some("loop") => LoopMode::Loop,
+                    Some("hold") => LoopMode::Hold,
+                    Some(o) => return err(no, format!("«{o}»: erlaubt sind loop, once, hold")),
+                };
+                t.done()?;
+                Stmt::Anim { name: n, length, loop_mode }
+            }
+            "key" => {
+                let bone = name(&mut t, "Bone")?;
+                let channel = channel(&mut t)?;
+                let time = t.num("Zeit")?;
+                let first = t.num("Wert")?;
+                // scale may be a single uniform number
+                let value = match t.peek().map(|s| s.parse::<f64>()) {
+                    Some(Ok(_)) => [first, t.num("Wert")?, t.num("Wert")?],
+                    _ if channel == Channel::Scale => [first; 3],
+                    _ => return err(no, "drei Werte x y z erwartet"),
+                };
+                let mut ease = "linear".to_string();
+                if let Some(k) = t.next() {
+                    if k != "ease" {
+                        return err(no, format!("unerwartetes Wort «{k}» (meintest du ease?)"));
+                    }
+                    let e = t.word("Easing")?;
+                    ease = EASINGS
+                        .iter()
+                        .find(|x| x.eq_ignore_ascii_case(e))
+                        .map(|x| x.to_string())
+                        .ok_or_else(|| BfError {
+                            line: no,
+                            msg: format!("Easing «{e}» unbekannt. Beispiele: linear, step, catmullrom, easeInOutSine"),
+                        })?;
+                }
+                t.done()?;
+                Stmt::Key { bone, channel, time, value, ease }
+            }
+            "swing" => {
+                let bone = name(&mut t, "Bone")?;
+                let channel = channel(&mut t)?;
+                let axis = match t.word("Achse")? {
+                    "x" => 0,
+                    "y" => 1,
+                    "z" => 2,
+                    o => return err(no, format!("Achse «{o}»: x, y oder z")),
+                };
+                let amp = t.num("Ausschlag")?;
+                let (mut phase, mut offset) = (0.0, 0.0);
+                while let Some(k) = t.next() {
+                    match k {
+                        "phase" => phase = t.num("phase")?,
+                        "offset" => offset = t.num("offset")?,
+                        o => return err(no, format!("unbekannte swing-Option «{o}»")),
+                    }
+                }
+                Stmt::Swing { bone, channel, axis, amp, phase, offset }
+            }
+            "sound" => {
+                let time = t.num("Zeit")?;
+                let id = t.word("Sound-ID (modid:name)")?.to_string();
+                t.done()?;
+                Stmt::Sound { time, id }
+            }
+            "event" => {
+                let time = t.num("Zeit")?;
+                let rest: Vec<&str> = t.toks[t.pos..].to_vec();
+                if rest.is_empty() {
+                    return err(no, "Text nach der Zeit fehlt");
+                }
+                Stmt::Event { time, text: rest.join(" ") }
+            }
             other => return err(no, format!("unbekannter Befehl «{other}»")),
         };
         out.push(Line { no, stmt });
@@ -389,6 +518,32 @@ mod tests {
         assert!(parse("cube a size 1 1 1").unwrap_err().msg.contains("Position fehlt"));
         assert!(parse("cube a size 1 1 1 on b.c left").unwrap_err().msg.contains("keine Seite"));
         assert!(parse("cube a size 1 1 1 at 0 0 0 align top").is_err());
+    }
+
+    #[test]
+    fn anim_statements() {
+        let l = parse(
+            "anim walk length 1 loop\nkey head rot 0.5 0 20 0 ease EASEINOUTSINE\nkey body scale 0 1.1\n\
+             swing right_arm rot x 30 phase 0.5\nsound 0.5 mod:step\nevent 0.25 spawn smoke",
+        )
+        .unwrap();
+        assert_eq!(l[0].stmt, Stmt::Anim { name: "walk".into(), length: 1.0, loop_mode: LoopMode::Loop });
+        match &l[1].stmt {
+            Stmt::Key { ease, value, .. } => {
+                assert_eq!(ease, "easeInOutSine");
+                assert_eq!(*value, [0.0, 20.0, 0.0]);
+            }
+            s => panic!("{s:?}"),
+        }
+        match &l[2].stmt {
+            Stmt::Key { value, .. } => assert_eq!(*value, [1.1; 3]),
+            s => panic!("{s:?}"),
+        }
+        assert!(matches!(l[3].stmt, Stmt::Swing { axis: 0, phase, .. } if phase == 0.5));
+        assert_eq!(l[5].stmt, Stmt::Event { time: 0.25, text: "spawn smoke".into() });
+        assert!(parse("key a rot 0 1 2").is_err());
+        assert!(parse("key a rot 0 1 2 3 ease wobble").unwrap_err().msg.contains("unbekannt"));
+        assert!(parse("anim a length 0").is_err());
     }
 
     #[test]

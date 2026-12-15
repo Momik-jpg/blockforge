@@ -181,6 +181,7 @@ pub fn from_json(v: &Value) -> Result<Model, String> {
         tex_h: tex("texture_height"),
         bones: Vec::new(),
         has_mesh: false,
+        animations: Vec::new(),
     };
     for b in geo.get("bones").and_then(|b| b.as_array()).into_iter().flatten() {
         let bname = b.get("name").and_then(|n| n.as_str()).ok_or("Bone ohne Namen")?.to_string();

@@ -6,8 +6,30 @@ use std::collections::HashMap;
 
 use crate::model::{Model, Vec3};
 
-/// Extra rotation per bone in degrees (editor space), added to the rest rotation like an animation.
-pub type Pose = HashMap<String, Vec3>;
+/// Animated offset of one bone in editor space, like GeckoLib applies it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BonePose {
+    /// Degrees, added to the rest rotation.
+    pub rot: Vec3,
+    /// Pixels, moves the bone before pivot and rotation.
+    pub pos: Vec3,
+    /// Factor around the pivot.
+    pub scale: Vec3,
+}
+
+impl Default for BonePose {
+    fn default() -> Self {
+        BonePose { rot: [0.0; 3], pos: [0.0; 3], scale: [1.0; 3] }
+    }
+}
+
+impl BonePose {
+    pub fn rot(r: Vec3) -> Self {
+        BonePose { rot: r, ..Default::default() }
+    }
+}
+
+pub type Pose = HashMap<String, BonePose>;
 
 type Mat = [[f64; 4]; 4];
 
@@ -74,9 +96,21 @@ pub fn bone_matrices(m: &Model, pose: &Pose) -> Vec<Mat> {
             },
             _ => ident(),
         };
-        let extra = pose.get(&b.name).copied().unwrap_or([0.0; 3]);
-        let rot = [b.rotation[0] + extra[0], b.rotation[1] + extra[1], b.rotation[2] + extra[2]];
-        let world = mul(&parent, &around(b.pivot, rot));
+        let p = pose.get(&b.name).copied().unwrap_or_default();
+        let rot = [b.rotation[0] + p.rot[0], b.rotation[1] + p.rot[1], b.rotation[2] + p.rot[2]];
+        // translate(pos) · T(pivot) · R · S · T(-pivot)   (formats.md §1.4)
+        let mut scale = ident();
+        for i in 0..3 {
+            scale[i][i] = p.scale[i];
+        }
+        let local = mul(
+            &translate(p.pos),
+            &mul(
+                &translate(b.pivot),
+                &mul(&rotate_zyx(rot), &mul(&scale, &translate([-b.pivot[0], -b.pivot[1], -b.pivot[2]]))),
+            ),
+        );
+        let world = mul(&parent, &local);
         out[i] = Some(world);
         world
     }
@@ -400,7 +434,7 @@ pub fn parse_pose(items: &[String]) -> Result<Pose, String> {
         if v.len() != 3 {
             return Err(format!("Pose «{it}»: genau drei Werte x,y,z"));
         }
-        p.insert(name.to_string(), [v[0], v[1], v[2]]);
+        p.insert(name.to_string(), BonePose::rot([v[0], v[1], v[2]]));
     }
     Ok(p)
 }
@@ -427,7 +461,7 @@ mod tests {
         let m = mob();
         let rest = Pose::new();
         let mut raised = Pose::new();
-        raised.insert("right_arm".into(), [-90.0, 0.0, 0.0]);
+        raised.insert("right_arm".into(), BonePose::rot([-90.0, 0.0, 0.0]));
         for (bone, cube) in [("body", 0), ("head", 0), ("head", 1), ("left_arm", 0)] {
             let a = corners(&m, &rest, bone, cube);
             let b = corners(&m, &raised, bone, cube);
@@ -442,7 +476,7 @@ mod tests {
     fn arm_swings_around_the_shoulder() {
         let m = mob();
         let mut raised = Pose::new();
-        raised.insert("right_arm".into(), [-90.0, 0.0, 0.0]);
+        raised.insert("right_arm".into(), BonePose::rot([-90.0, 0.0, 0.0]));
         // the pivot (6, 22, 0) is a fixed point of the rotation
         let mats = bone_matrices(&m, &raised);
         let p = apply(&mats[m.bone_index("right_arm").unwrap()], [6.0, 22.0, 0.0]);
@@ -458,7 +492,7 @@ mod tests {
     fn head_turn_takes_the_snout_along() {
         let m = mob();
         let mut turned = Pose::new();
-        turned.insert("head".into(), [0.0, 90.0, 0.0]);
+        turned.insert("head".into(), BonePose::rot([0.0, 90.0, 0.0]));
         let rest = corners(&m, &Pose::new(), "head", 1);
         let now = corners(&m, &turned, "head", 1);
         // rotating 90° about Y around (0,24,0): (x, z) -> (z, -x)
@@ -495,7 +529,7 @@ mod tests {
     #[test]
     fn pose_parsing() {
         let p = parse_pose(&["head=0,45,0".into()]).unwrap();
-        assert_eq!(p["head"], [0.0, 45.0, 0.0]);
+        assert_eq!(p["head"].rot, [0.0, 45.0, 0.0]);
         assert!(parse_pose(&["head=1,2".into()]).is_err());
         assert!(parse_pose(&["head".into()]).is_err());
     }

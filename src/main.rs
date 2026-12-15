@@ -40,9 +40,19 @@ enum Cmd {
         force: bool,
     },
     /// Prüft eine .bf oder .geo.json auf typische Modellfehler
-    Check { input: PathBuf },
+    Check {
+        input: PathBuf,
+        /// Ausgabe als JSON (für Skripte und KI)
+        #[arg(long)]
+        json: bool,
+    },
     /// Zeigt Bone-Baum, Würfel und Texturbelegung
-    Info { input: PathBuf },
+    Info {
+        input: PathBuf,
+        /// Ausgabe als JSON (für Skripte und KI)
+        #[arg(long)]
+        json: bool,
+    },
     /// Vorschaubild als PNG (Standard: 2x2-Blatt vorne | Seite / oben | schräg)
     Render {
         input: PathBuf,
@@ -87,6 +97,33 @@ enum Cmd {
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
+    /// Neue .bf aus einer Vorlage (ohne Vorlage: Liste anzeigen)
+    New {
+        /// biped, quadruped, flyer, spider, slime
+        template: Option<String>,
+        /// Modellname (Standard: Name der Vorlage)
+        name: Option<String>,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Bestehendes Modell (.geo.json, optional .animation.json und Textur) in eine .bf umwandeln
+    Import {
+        input: PathBuf,
+        /// Ziel-.bf; Standard: <modell>.bf neben der Eingabe
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// .animation.json; Standard: wird neben der Datei oder in ../animations gesucht
+        #[arg(long)]
+        anim: Option<PathBuf>,
+        /// Textur-PNG; Standard: wird neben der Datei oder in ../textures/entity gesucht
+        #[arg(long)]
+        texture: Option<PathBuf>,
+        /// Überschreibt eine bestehende .bf
+        #[arg(long)]
+        force: bool,
+    },
     /// MCP-Server über stdio für KI-Assistenten (Claude Code u. a.)
     Mcp {
         /// Nur Dateien in diesem Ordner dürfen gelesen und geschrieben werden (Standard: aktueller Ordner)
@@ -99,6 +136,78 @@ enum Cmd {
         #[arg(long, default_value_t = 8765)]
         port: u16,
     },
+}
+
+struct Imported {
+    model: Model,
+    texture: Option<PathBuf>,
+    notes: Vec<String>,
+}
+
+/// Loads a .geo.json and finds its animation file and texture next to it or in the usual
+/// GeckoLib folders (geo/ -> ../animations, ../textures/entity).
+fn import_files(input: &Path, anim_file: Option<PathBuf>, tex_file: Option<PathBuf>) -> anyhow::Result<Imported> {
+    let text = std::fs::read_to_string(input)?;
+    let v: serde_json::Value = serde_json::from_str(&text)?;
+    let mut m = blockforge::export::geo::from_json(&v).map_err(anyhow::Error::msg)?;
+    let mut notes = Vec::new();
+    if m.has_mesh {
+        notes.push("Das Modell enthält Meshes; GeckoLib zeichnet sie nicht, die .bf lässt sie weg".into());
+    }
+    let dir = base_dir(input);
+    let stem = input.file_name().and_then(|f| f.to_str()).unwrap_or("").trim_end_matches(".json").trim_end_matches(".geo").to_string();
+    let find = |cands: Vec<PathBuf>| cands.into_iter().find(|p| p.is_file());
+    let anim_path = anim_file.or_else(|| {
+        find(vec![
+            dir.join(format!("{stem}.animation.json")),
+            dir.join("..").join("animations").join(format!("{stem}.animation.json")),
+            dir.join("..").join("..").join("animations").join(format!("{stem}.animation.json")),
+        ])
+    });
+    if let Some(p) = &anim_path {
+        let a: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p)?)?;
+        notes.extend(blockforge::import::animations_from_json(&mut m, &a));
+        eprintln!("Animationen aus {}", p.display());
+    }
+    let texture = tex_file.or_else(|| {
+        find(vec![
+            dir.join(format!("{stem}.png")),
+            dir.join("..").join("textures").join("entity").join(format!("{stem}.png")),
+            dir.join("..").join("..").join("textures").join("entity").join(format!("{stem}.png")),
+        ])
+    });
+    if let Some(t) = &texture {
+        eprintln!("Textur {}", t.display());
+    }
+    Ok(Imported { model: m, texture, notes })
+}
+
+/// Path of `p` as seen from `dir`: just the file name when it is in `dir`, otherwise absolute.
+fn relative_to(p: &Path, dir: &Path) -> String {
+    let abs = |x: &Path| std::path::absolute(x).unwrap_or_else(|_| x.to_path_buf());
+    let (p, d) = (abs(p), abs(dir));
+    match p.strip_prefix(&d) {
+        Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+        Err(_) => p.to_string_lossy().replace('\\', "/"),
+    }
+}
+
+/// JSON equality with a tolerance of 1e-4 for numbers.
+fn json_close(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value::*;
+    match (a, b) {
+        (Number(x), Number(y)) => (x.as_f64().unwrap_or(0.0) - y.as_f64().unwrap_or(0.0)).abs() < 1e-4,
+        (Array(x), Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| json_close(p, q)),
+        (Object(x), Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| json_close(v, w))),
+        _ => a == b,
+    }
+}
+
+fn sorted_bones(m: &Model) -> Vec<serde_json::Value> {
+    let v = blockforge::export::geo::to_json(m);
+    let mut b = v["minecraft:geometry"][0]["bones"].as_array().cloned().unwrap_or_default();
+    b.sort_by_key(|x| x["name"].as_str().unwrap_or("").to_string());
+    b
 }
 
 fn base_dir(input: &Path) -> &Path {
@@ -155,18 +264,27 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Check { input } => {
+        Cmd::Check { input, json } => {
             let m = load(&input)?;
             let diags = validate::check(&m);
-            for d in &diags {
-                println!("{d}");
-            }
             let errors = diags.iter().filter(|d| d.level == validate::Level::Error).count();
-            println!("{} Fehler, {} Warnungen", errors, diags.len() - errors);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&mcp::diags_json(&m).0)?);
+            } else {
+                for d in &diags {
+                    println!("{d}");
+                }
+                println!("{} Fehler, {} Warnungen", errors, diags.len() - errors);
+            }
             Ok(if errors > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS })
         }
-        Cmd::Info { input } => {
-            info(&load(&input)?);
+        Cmd::Info { input, json } => {
+            let m = load(&input)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&mcp::info_json(&m))?);
+            } else {
+                info(&m);
+            }
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Web { input, out } => {
@@ -179,6 +297,48 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             write_file(&path, &web::static_page(&m, &diags, Some(&tex)))?;
             println!("Im Browser öffnen: {}", path.display());
             Ok(ExitCode::SUCCESS)
+        }
+        Cmd::New { template, name, out, force } => {
+            let Some(t) = template else {
+                println!("Vorlagen:");
+                for (n, d, _) in blockforge::templates::TEMPLATES {
+                    println!("  {n:<10} {d}");
+                }
+                println!("\nBeispiel: blockforge new quadruped wolf");
+                return Ok(ExitCode::SUCCESS);
+            };
+            let name = name.unwrap_or_else(|| t.clone());
+            let text = blockforge::templates::instantiate(&t, &name)
+                .ok_or_else(|| anyhow::anyhow!("Vorlage «{t}» gibt es nicht. Liste: blockforge new"))?;
+            blockforge::compile(&text)?; // name check etc.
+            let out = out.unwrap_or_else(|| PathBuf::from(format!("{name}.bf")));
+            if out.exists() && !force {
+                anyhow::bail!("{} gibt es schon. Mit --force überschreiben.", out.display());
+            }
+            write_file(&out, &text)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Import { input, out, anim: anim_file, texture: tex_file, force } => {
+            let r = import_files(&input, anim_file, tex_file)?;
+            let out = out.unwrap_or_else(|| base_dir(&input).join(format!("{}.bf", r.model.name)));
+            if out.exists() && !force {
+                anyhow::bail!("{} gibt es schon. Mit --force überschreiben oder -o anderen Namen wählen.", out.display());
+            }
+            let tex_rel = r.texture.as_ref().map(|t| relative_to(t, base_dir(&out)));
+            let text = blockforge::import::to_bf(&r.model, tex_rel.as_deref(), &r.notes)?;
+            write_file(&out, &text)?;
+            for n in &r.notes {
+                eprintln!("Hinweis: {n}");
+            }
+            // proof: the .bf compiles to the same geometry
+            let back = blockforge::compile(&text)?;
+            // bone order may change (parents first); numbers may differ in the 6th decimal
+            let same = json_close(
+                &serde_json::Value::Array(sorted_bones(&back)),
+                &serde_json::Value::Array(sorted_bones(&r.model)),
+            ) && json_close(&blockforge::anim::to_json(&back), &blockforge::anim::to_json(&r.model));
+            println!("{}", if same { "Kontrolle: .bf ergibt dieselbe Geometrie ✓" } else { "Kontrolle: Geometrie weicht ab – bitte melden" });
+            Ok(if same { ExitCode::SUCCESS } else { ExitCode::from(1) })
         }
         Cmd::Mcp { root } => {
             let root = match root {

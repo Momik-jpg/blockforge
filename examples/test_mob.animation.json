@@ -280,19 +280,19 @@
 					"rotation": {
 						"0.0": [0, 0, 0],
 						"0.4": {
-							"vector": [-160, 0, -20],
+							"vector": [-160, 0, -15],
 							"easing": "easeOutBack"
 						},
 						"0.75": {
-							"vector": [-160, 0, 20],
+							"vector": [-160, 0, -40],
 							"easing": "easeInOutSine"
 						},
 						"1.1": {
-							"vector": [-160, 0, -20],
+							"vector": [-160, 0, -15],
 							"easing": "easeInOutSine"
 						},
 						"1.5": {
-							"vector": [-160, 0, 0],
+							"vector": [-160, 0, -25],
 							"easing": "easeInOutSine"
 						}
 					}

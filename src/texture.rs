@@ -76,7 +76,51 @@ struct FaceMap {
     v: (usize, bool),
 }
 
+/// Integer rect with positive size (per-face UV sizes may be negative = flipped).
+fn norm_rect(r: [f64; 4]) -> [i64; 4] {
+    let (mut x, mut y, mut w, mut h) = (r[0], r[1], r[2], r[3]);
+    if w < 0.0 {
+        x += w;
+        w = -w;
+    }
+    if h < 0.0 {
+        y += h;
+        h = -h;
+    }
+    [x.floor() as i64, y.floor() as i64, w.round() as i64, h.round() as i64]
+}
+
+/// u/v axes per face (same orientation rules as box UV)
+fn axes(face: Face) -> ((usize, bool), (usize, bool)) {
+    match face {
+        Face::PosX => ((2, false), (1, false)),
+        Face::NegZ => ((0, false), (1, false)),
+        Face::NegX => ((2, true), (1, false)),
+        Face::PosZ => ((0, true), (1, false)),
+        Face::PosY => ((0, false), (2, false)),
+        Face::NegY => ((0, false), (2, true)),
+    }
+}
+
 fn face_map(c: &Cube, face: Face) -> Option<FaceMap> {
+    if let Uv::PerFace(list) = &c.uv {
+        // mirror swaps east/west and up/down for per-face UV (formats.md §2.2);
+        // uv_rotation is not shown in previews (approximation)
+        let lookup = if c.mirror {
+            match face {
+                Face::PosX => Face::NegX,
+                Face::NegX => Face::PosX,
+                Face::PosY => Face::NegY,
+                Face::NegY => Face::PosY,
+                f => f,
+            }
+        } else {
+            face
+        };
+        let f = list.iter().find(|x| x.face() == Some(lookup))?;
+        let (u, v) = axes(face);
+        return Some(FaceMap { rect: [f.uv[0], f.uv[1], f.size[0], f.size[1]], u, v });
+    }
     let Uv::Box([u, v]) = c.uv else { return None };
     let w = c.size[0].floor().max(0.0);
     let h = c.size[1].floor().max(0.0);
@@ -168,7 +212,7 @@ pub fn generate(m: &Model) -> Texture {
             for face in Face::ALL {
                 let Some(fm) = face_map(c, face) else { continue };
                 let col = face_color(m, bi, c, face);
-                let [x0, y0, w, h] = fm.rect.map(|v| v as i64);
+                let [x0, y0, w, h] = norm_rect(fm.rect);
                 for y in y0..y0 + h {
                     for x in x0..x0 + w {
                         let mut f = 1.0 + m.look.noise * (hash(x, y, 7) * 2.0 - 1.0) * 0.5;
@@ -222,7 +266,7 @@ pub fn debug(m: &Model) -> Texture {
             }
             for (face, col) in colors {
                 let Some(fm) = face_map(c, face) else { continue };
-                let [x0, y0, w, h] = fm.rect.map(|v| v as i64);
+                let [x0, y0, w, h] = norm_rect(fm.rect);
                 for y in y0..y0 + h {
                     for x in x0..x0 + w {
                         t.set(x, y, [col[0], col[1], col[2], 255]);

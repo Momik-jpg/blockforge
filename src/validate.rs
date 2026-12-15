@@ -207,7 +207,20 @@ pub fn check(m: &Model) -> Vec<Diag> {
                 Uv::Auto | Uv::SharedWith(..) => {
                     push(Level::Error, c.line, "uv-missing", format!("{}.{}: keine UV zugewiesen", b.name, c.name));
                 }
-                Uv::PerFace => {}
+                Uv::PerFace(ref faces) => {
+                    for f in faces {
+                        let (x0, x1) = (f.uv[0].min(f.uv[0] + f.size[0]), f.uv[0].max(f.uv[0] + f.size[0]));
+                        let (y0, y1) = (f.uv[1].min(f.uv[1] + f.size[1]), f.uv[1].max(f.uv[1] + f.size[1]));
+                        if x0 < 0.0 || y0 < 0.0 || x1 > m.tex_w as f64 + 1e-6 || y1 > m.tex_h as f64 + 1e-6 {
+                            push(
+                                Level::Warn,
+                                c.line,
+                                "uv-bounds",
+                                format!("{}.{}: Fläche {} ragt über die Textur {}x{}", b.name, c.name, f.name, m.tex_w, m.tex_h),
+                            );
+                        }
+                    }
+                }
             }
         }
     }
@@ -248,6 +261,7 @@ pub fn check(m: &Model) -> Vec<Diag> {
         }
     }
 
+    d.extend(crate::collide::check(m));
     d.sort_by_key(|x| std::cmp::Reverse(x.level));
     d
 }

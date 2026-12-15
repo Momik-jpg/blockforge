@@ -1,6 +1,6 @@
 //! Turns parsed statements into a `Model`: resolves relative placement and mirroring.
 
-use crate::model::{Animation, Bone, Channel, Cube, Face, Key, Model, Track, Uv, Vec3};
+use crate::model::{Animation, Bone, Channel, Cube, Face, Key, Locator, Model, Track, Uv, Vec3};
 use crate::parse::{err, BfError, CubeRef, Line, Place, Stmt};
 
 pub fn build(lines: &[Line]) -> Result<Model, BfError> {
@@ -69,6 +69,7 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     pivot: *pivot,
                     rotation: *rotation,
                     cubes: Vec::new(),
+                    locators: Vec::new(),
                     line: Some(l.no),
                 });
             }
@@ -119,9 +120,10 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     rotation: c.rotation,
                     inflate: c.inflate,
                     mirror: c.mirror,
-                    uv: match c.uv {
-                        Some(uv) => Uv::Box(uv),
-                        None => Uv::Auto,
+                    uv: match (&c.uv, c.faces.is_empty()) {
+                        (_, false) => Uv::PerFace(c.faces.clone()),
+                        (Some(uv), true) => Uv::Box(*uv),
+                        (None, true) => Uv::Auto,
                     },
                     line: Some(l.no),
                 });
@@ -168,6 +170,15 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     pivot: mirror_point(s.pivot),
                     rotation: mirror_rot(s.rotation),
                     cubes,
+                    locators: s
+                        .locators
+                        .iter()
+                        .map(|lo| Locator {
+                            name: lo.name.clone(),
+                            offset: mirror_point(lo.offset),
+                            rotation: lo.rotation.map(mirror_rot),
+                        })
+                        .collect(),
                     line: Some(l.no),
                 });
                 // colours follow the mirror; the mob's right (+x) becomes its left (-x)
@@ -184,7 +195,16 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                 mirrored.push((src.clone(), dst.clone()));
             }
             Stmt::UvAuto => {} // cubes without uv are always packed automatically
-            Stmt::Anim { name, length, loop_mode } => {
+            Stmt::Locator { name, offset, rotation } => {
+                let Some(bone) = m.bones.last_mut() else {
+                    return err(l.no, "Locator braucht vorher einen bone");
+                };
+                if bone.locators.iter().any(|x| &x.name == name) {
+                    return err(l.no, format!("Locator «{name}» gibt es in Bone «{}» schon", bone.name));
+                }
+                bone.locators.push(Locator { name: name.clone(), offset: *offset, rotation: *rotation });
+            }
+            Stmt::Anim { name, length, loop_mode, key } => {
                 if m.animations.iter().any(|a| &a.name == name) {
                     return err(l.no, format!("Animation «{name}» gibt es schon"));
                 }
@@ -195,6 +215,7 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     tracks: Vec::new(),
                     sounds: Vec::new(),
                     events: Vec::new(),
+                    json_key: key.clone(),
                     line: Some(l.no),
                 });
             }

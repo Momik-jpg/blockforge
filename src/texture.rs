@@ -16,11 +16,13 @@ pub struct Texture {
     pub w: u32,
     pub h: u32,
     pub rgba: Vec<u8>,
+    /// 1 per glowing pixel (from `glow` paints and marks); empty when nothing glows
+    pub emit: Vec<u8>,
 }
 
 impl Texture {
     pub fn new(w: u32, h: u32) -> Texture {
-        Texture { w, h, rgba: vec![0; (w * h * 4) as usize] }
+        Texture { w, h, rgba: vec![0; (w * h * 4) as usize], emit: Vec::new() }
     }
 
     pub fn get(&self, x: i64, y: i64) -> [u8; 4] {
@@ -28,6 +30,23 @@ impl Texture {
         let y = y.clamp(0, self.h as i64 - 1) as usize;
         let i = (y * self.w as usize + x) * 4;
         [self.rgba[i], self.rgba[i + 1], self.rgba[i + 2], self.rgba[i + 3]]
+    }
+
+    pub fn glows(&self, x: i64, y: i64) -> bool {
+        if self.emit.is_empty() || x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
+            return false;
+        }
+        self.emit[(y as usize) * self.w as usize + x as usize] > 0
+    }
+
+    fn set_emit(&mut self, x: i64, y: i64) {
+        if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
+            return;
+        }
+        if self.emit.is_empty() {
+            self.emit = vec![0; (self.w * self.h) as usize];
+        }
+        self.emit[(y as usize) * self.w as usize + x as usize] = 1;
     }
 
     fn set(&mut self, x: i64, y: i64, c: [u8; 4]) {
@@ -60,7 +79,7 @@ impl Texture {
             png::ColorType::Grayscale => px.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
             png::ColorType::Indexed => anyhow::bail!("indizierte PNG nach Expand unerwartet"),
         };
-        Ok(Texture { w, h, rgba })
+        Ok(Texture { w, h, rgba, emit: Vec::new() })
     }
 }
 
@@ -185,24 +204,18 @@ pub fn is_glow(m: &Model, bone_index: usize, cube: &Cube, face: Face) -> bool {
 /// The emissive layer for GeckoLib's AutoGlowingGeoLayer: glowing faces in their colour, everything
 /// else transparent. `None` when nothing glows.
 pub fn glowmask(m: &Model) -> Option<Texture> {
-    if !m.look.cube_glow.values().any(|g| g.iter().any(|x| *x)) {
+    let full = generate(m);
+    if full.emit.is_empty() {
         return None;
     }
-    let d = density(m);
-    let mut t = Texture::new(m.tex_w * d, m.tex_h * d);
-    for (bi, b) in m.bones.iter().enumerate() {
-        for c in &b.cubes {
-            for face in Face::ALL {
-                if !is_glow(m, bi, c, face) {
-                    continue;
-                }
-                let Some(fm) = face_map(c, face) else { continue };
-                let col = face_color(m, bi, c, face);
-                each_pixel(fm.rect, d, |x, y, _, _, _| t.set(x, y, [col[0], col[1], col[2], 255]));
-            }
+    let mut g = Texture::new(full.w, full.h);
+    for (i, e) in full.emit.iter().enumerate() {
+        if *e > 0 {
+            g.rgba[i * 4..i * 4 + 3].copy_from_slice(&full.rgba[i * 4..i * 4 + 3]);
+            g.rgba[i * 4 + 3] = 255;
         }
     }
-    Some(t)
+    Some(g)
 }
 
 /// Small deterministic hash for texel noise.
@@ -267,8 +280,13 @@ pub fn generate(m: &Model) -> Texture {
                     _ => 1.0,
                 };
                 let side = !matches!(face, Face::PosY | Face::NegY);
+                let dd = d as i64;
                 each_pixel(fm.rect, d, |x, y, _tu, tv, border| {
                     let mut f = base * (1.0 + m.look.noise * (hash(x, y, 7) * 2.0 - 1.0) * 0.5);
+                    // fur: strands along v, a column hash that changes every few pixels
+                    if m.look.fur > 0.0 && !glow {
+                        f *= 1.0 + m.look.fur * 0.35 * (hash(x, y / (3 * dd), 11) * 2.0 - 1.0);
+                    }
                     if side && !glow {
                         f *= 1.0 + m.look.shade * (0.5 - tv);
                     }
@@ -276,7 +294,29 @@ pub fn generate(m: &Model) -> Texture {
                         f *= 1.0 - m.look.edge * 0.5;
                     }
                     t.set(x, y, shade(col, f));
+                    if glow {
+                        t.set_emit(x, y);
+                    }
                 });
+            }
+            // details painted onto faces
+            for mk in m.look.marks.iter().filter(|mk| mk.bone == b.name && mk.cube == c.name) {
+                let Some(fm) = face_map(c, mk.face) else { continue };
+                let [x0, y0, w, _] = norm_rect(fm.rect);
+                // u runs left to right as seen from outside; mirrored cubes read the rect backwards
+                let u = if c.mirror { w as f64 - mk.rect[0] - mk.rect[2] } else { mk.rect[0] };
+                let dd = d as f64;
+                let (px0, py0) = (((x0 as f64 + u) * dd).round() as i64, ((y0 as f64 + mk.rect[1]) * dd).round() as i64);
+                let (pw, ph) = ((mk.rect[2] * dd).round() as i64, (mk.rect[3] * dd).round() as i64);
+                for y in py0..py0 + ph {
+                    for x in px0..px0 + pw {
+                        let f = if mk.glow { 1.0 } else { 1.0 + m.look.noise * (hash(x, y, 13) * 2.0 - 1.0) * 0.3 };
+                        t.set(x, y, shade(mk.color, f));
+                        if mk.glow {
+                            t.set_emit(x, y);
+                        }
+                    }
+                }
             }
         }
     }
@@ -485,6 +525,26 @@ style noise 0 edge 0 shade 0.4 density 2");
         let top = t.get(12, 8)[0];
         let bottom = t.get(12, 31)[0];
         assert!(top > bottom + 20, "{top} {bottom}");
+    }
+
+    #[test]
+    fn marks_paint_details_and_glow() {
+        // skull 8x8x8 at uv 0,0: front rect starts at (8, 8)
+        let m = crate::compile("texture 64x64
+bone h
+cube s size 8 8 8 at 0 0 0 uv 0 0
+paint h #804020
+mark h.s front 1 2 2 1 #00ff00 glow").unwrap();
+        let t = generate(&m);
+        assert_eq!(&t.get(9, 10)[..3], &[0, 255, 0]);
+        assert_eq!(&t.get(10, 10)[..3], &[0, 255, 0]);
+        assert_ne!(&t.get(11, 10)[..3], &[0, 255, 0]);
+        let g = glowmask(&m).unwrap();
+        assert_eq!(g.get(9, 10)[3], 255);
+        assert_eq!(g.get(12, 12)[3], 0);
+        assert!(crate::compile("bone h
+cube s size 2 2 2 at 0 0 0
+mark h.s front 1 1 2 2 #ffffff").is_err());
     }
 
     #[test]

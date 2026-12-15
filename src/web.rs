@@ -15,7 +15,8 @@ use crate::validate::{self, Diag};
 const TEMPLATE: &str = include_str!("viewer.html");
 
 fn tex_json(t: &Texture) -> Value {
-    json!({ "w": t.w, "h": t.h, "rgba": texture::to_base64(&t.rgba) })
+    json!({ "w": t.w, "h": t.h, "rgba": texture::to_base64(&t.rgba),
+            "emit": if t.emit.is_empty() { Value::Null } else { json!(texture::to_base64(&t.emit)) } })
 }
 
 pub fn data_json(m: &Model, diags: &[Diag], tex: Option<&Texture>) -> Value {

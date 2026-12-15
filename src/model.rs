@@ -41,6 +41,18 @@ impl Face {
 /// Colours per face; `None` falls back to the cube colour, then the bone colour, then the palette.
 pub type FacePaint = [Option<Rgb>; 6];
 
+/// A rectangle painted onto one face: `rect` = [u, v, w, h] in model pixels, measured on the face
+/// as seen from outside, from its top-left corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub bone: String,
+    pub cube: String,
+    pub face: Face,
+    pub rect: [f64; 4],
+    pub color: Rgb,
+    pub glow: bool,
+}
+
 /// Everything about the texture: colours from the `.bf`, style, or an existing PNG.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Look {
@@ -53,6 +65,10 @@ pub struct Look {
     pub noise: f64,
     /// 0..1, darker 1-texel border on every face
     pub edge: f64,
+    /// small painted details on faces (eyes, stripes, inner ears …), applied after the face colours
+    pub marks: Vec<Mark>,
+    /// 0..1, vertical fur strands
+    pub fur: f64,
     /// 0..1, side faces lighter at the top and darker at the bottom, tops lighter, bottoms darker
     pub shade: f64,
     /// texture pixels per UV unit (UMR "HD density 2" = 2); 0 or 1 = normal

@@ -9,4 +9,5 @@ license = "MIT"
 anyhow = "1"
 # no "color" feature: it pulls windows-sys, which needs dlltool on the windows-gnu toolchain
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+png = "0.18"
+serde_json ={ version = "1", features = ["preserve_order"] }

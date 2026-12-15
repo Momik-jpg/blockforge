@@ -19,6 +19,9 @@ cargo build --release
 - `--target gl4` (Standard) schreibt nach `assets/<modid>/geo/`, `--target gl5` nach `assets/<modid>/geckolib/models/`.
 - `check` prüft eine `.bf` oder eine bestehende `.geo.json`. Der Exit-Code ist 1, wenn es Fehler gibt.
 - `info` zeigt den Bone-Baum, die Würfel und wie viel der Textur belegt ist.
+- `render` erzeugt ein PNG-Vorschaubild ohne Blockbench. Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front|side|top|iso` gibt es eine einzelne Ansicht.
+  - `--pose bone=x,y,z` dreht einen Bone zusätzlich, wie eine Animation (Grad, Blockbench-Werte). Beispiel: `--pose right_arm=90,0,0` hebt den Arm nach vorne, `-90` nach hinten.
+  - Jeder Bone bekommt eine eigene Farbe. Texturen zeigt die Vorschau noch nicht.
 
 ## Sprache `.bf`
 
@@ -48,6 +51,8 @@ Koordinaten sind wie in Blockbench: Pixel, Y zeigt nach oben, `front` ist −z. 
 - `uv u v`: setzt die Box-UV von Hand
 
 Seiten: `top bottom front back +x -x +y -y +z -z`
+
+**Links und rechts:** Der Mob schaut nach `front` (−z). Seine **rechte** Seite ist deshalb **+x**, die linke −x, so wie bei `geometry.humanoid` in Bedrock. Liegt ein Bone mit «right» oder «left» im Namen auf der falschen Seite, meldet `check` die Warnung `side-name`.
 
 ## Prüfregeln (`check`)
 

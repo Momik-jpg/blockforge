@@ -84,6 +84,37 @@ pub fn check(m: &Model) -> Vec<Diag> {
         }
     }
 
+    // 2b. "right"/"left" in the name but on the wrong side. The entity looks to -z,
+    //     so its right side is +x in editor space (Bedrock geometry.humanoid: rightArm at file x = -5).
+    for b in &m.bones {
+        if b.cubes.is_empty() {
+            continue;
+        }
+        let lower = b.name.to_ascii_lowercase();
+        let (min_x, max_x) = b.cubes.iter().fold((f64::MAX, f64::MIN), |(lo, hi), c| {
+            (lo.min(c.from[0]), hi.max(c.to()[0]))
+        });
+        let center = (min_x + max_x) / 2.0;
+        let wrong = if lower.contains("right") && !lower.contains("left") {
+            center < 0.0
+        } else if lower.contains("left") && !lower.contains("right") {
+            center > 0.0
+        } else {
+            false
+        };
+        if wrong {
+            push(
+                Level::Warn,
+                b.line,
+                "side-name",
+                format!(
+                    "Bone «{}» liegt auf der falschen Seite. Der Mob schaut nach -z, rechts ist +x, links ist -x.",
+                    b.name
+                ),
+            );
+        }
+    }
+
     // 3. cube sizes
     for b in &m.bones {
         for c in &b.cubes {
@@ -242,9 +273,9 @@ mod tests {
     const GOOD: &str = "model g\ntexture 64x64\n\
         bone body pivot 0 12 0\n cube torso size 8 12 4 at 0 12 0\n\
         bone head parent body pivot 0 24 0\n cube skull size 8 8 8 above body.torso\n\
-        bone right_arm parent body pivot -6 22 0\n cube arm size 4 12 4 on body.torso -x align top\n\
+        bone right_arm parent body pivot 6 22 0\n cube arm size 4 12 4 on body.torso +x align top\n\
         mirror right_arm -> left_arm\n\
-        bone right_leg parent body pivot -2 12 0\n cube leg size 4 12 4 below body.torso align -x\n\
+        bone right_leg parent body pivot 2 12 0\n cube leg size 4 12 4 below body.torso align +x\n\
         mirror right_leg -> left_leg\n";
 
     #[test]
@@ -258,7 +289,7 @@ mod tests {
         // the handbook test: the torso hangs on the arm bone, so raising the arm drags the body along
         let src = "texture 64x64\n\
             bone body pivot 0 12 0\n cube belt size 8 1 4 at 0 12 0\n\
-            bone right_arm parent body pivot -6 22 0\n cube arm size 4 12 4 from -8 12 -2\n cube torso size 8 12 4 at 0 12 0\n";
+            bone right_arm parent body pivot 6 22 0\n cube arm size 4 12 4 from 4 12 -2\n cube torso size 8 12 4 at 0 12 0\n";
         let d = diags(src);
         let w = d.iter().find(|d| d.code == "wrong-bone").expect("wrong-bone missing");
         assert!(w.msg.contains("right_arm.torso") && w.msg.contains("«body»"), "{}", w.msg);
@@ -285,6 +316,13 @@ mod tests {
     fn flat_plane_ok_but_line_not() {
         assert!(!codes("bone b\ncube c size 4 0 4 at 0 0 0").contains(&"size"));
         assert!(codes("bone b\ncube c size 4 0 0 at 0 0 0").contains(&"size"));
+    }
+
+    #[test]
+    fn right_arm_on_left_side_warns() {
+        let src = "bone right_arm pivot -6 22 0\ncube arm size 4 12 4 from -8 12 -2";
+        assert!(codes(src).contains(&"side-name"));
+        assert!(!codes("bone right_arm pivot 6 22 0\ncube arm size 4 12 4 from 4 12 -2").contains(&"side-name"));
     }
 
     #[test]

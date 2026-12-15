@@ -261,7 +261,14 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
                     [w[3][0] - w[0][0], w[3][1] - w[0][1], w[3][2] - w[0][2]],
                 );
                 let nl = dot(n, n).sqrt();
-                let shade = if nl > 0.0 { 0.62 + 0.38 * dot(norm(n), light).abs() } else { 0.8 };
+                let glow = texture::is_glow(m, bi, &b.cubes[ci], face_kind);
+                let shade = if glow {
+                    1.0
+                } else if nl > 0.0 {
+                    0.62 + 0.38 * dot(norm(n), light).abs()
+                } else {
+                    0.8
+                };
                 let c = [
                     (color[0] as f64 * shade) as u8,
                     (color[1] as f64 * shade) as u8,

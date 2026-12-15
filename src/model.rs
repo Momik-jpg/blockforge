@@ -47,6 +47,8 @@ pub struct Look {
     pub bone_colors: std::collections::HashMap<String, Rgb>,
     /// (bone, cube) -> per-face colours
     pub cube_paint: std::collections::HashMap<(String, String), FacePaint>,
+    /// (bone, cube) -> faces that glow (written to `<model>_glowmask.png`, drawn unshaded)
+    pub cube_glow: std::collections::HashMap<(String, String), [bool; 6]>,
     /// 0..1, pixel noise like Minecraft textures
     pub noise: f64,
     /// 0..1, darker 1-texel border on every face

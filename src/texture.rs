@@ -176,6 +176,39 @@ pub fn face_color(m: &Model, bone_index: usize, cube: &Cube, face: Face) -> Rgb 
         .unwrap_or(PALETTE[bone_index % PALETTE.len()])
 }
 
+/// Whether a face is painted with `glow` (emissive).
+pub fn is_glow(m: &Model, bone_index: usize, cube: &Cube, face: Face) -> bool {
+    let b = &m.bones[bone_index];
+    m.look.cube_glow.get(&(b.name.clone(), cube.name.clone())).is_some_and(|g| g[face.index()])
+}
+
+/// The emissive layer for GeckoLib's AutoGlowingGeoLayer: glowing faces in their colour, everything
+/// else transparent. `None` when nothing glows.
+pub fn glowmask(m: &Model) -> Option<Texture> {
+    if !m.look.cube_glow.values().any(|g| g.iter().any(|x| *x)) {
+        return None;
+    }
+    let mut t = Texture::new(m.tex_w, m.tex_h);
+    for (bi, b) in m.bones.iter().enumerate() {
+        for c in &b.cubes {
+            for face in Face::ALL {
+                if !is_glow(m, bi, c, face) {
+                    continue;
+                }
+                let Some(fm) = face_map(c, face) else { continue };
+                let col = face_color(m, bi, c, face);
+                let [x0, y0, w, h] = norm_rect(fm.rect);
+                for y in y0..y0 + h {
+                    for x in x0..x0 + w {
+                        t.set(x, y, [col[0], col[1], col[2], 255]);
+                    }
+                }
+            }
+        }
+    }
+    Some(t)
+}
+
 /// Small deterministic hash for texel noise.
 fn hash(x: i64, y: i64, salt: u64) -> f64 {
     let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ salt;
@@ -404,6 +437,16 @@ mod tests {
         t.write_png(&p).unwrap();
         assert_eq!(Texture::load_png(&p).unwrap(), t);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn glowmask_only_has_glowing_faces() {
+        let m = cube_model("paint b.c #102030
+paint b.c front #00ff00 glow");
+        let g = glowmask(&m).unwrap();
+        assert_eq!(g.get(6, 6), [0, 255, 0, 255]); // front rect
+        assert_eq!(g.get(1, 6)[3], 0); // +x rect stays transparent
+        assert!(glowmask(&cube_model("")).is_none());
     }
 
     #[test]

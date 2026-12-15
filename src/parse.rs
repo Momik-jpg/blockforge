@@ -138,6 +138,8 @@ pub enum Stmt {
         cube: Option<String>,
         faces: Vec<Face>,
         color: Rgb,
+        /// also emissive (glowmask)
+        glow: bool,
     },
     Style { noise: Option<f64>, edge: Option<f64> },
     Cube(CubeStmt),
@@ -357,7 +359,12 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 };
                 let mut faces = Vec::new();
                 let mut color = None;
+                let mut glow = false;
                 while let Some(k) = t.next() {
+                    if k == "glow" {
+                        glow = true;
+                        continue;
+                    }
                     if k.starts_with('#') {
                         color = Some(parse_color(k, no)?);
                         continue;
@@ -375,7 +382,7 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 if faces.is_empty() {
                     faces.extend(Face::ALL);
                 }
-                Stmt::Paint { bone, cube, faces, color }
+                Stmt::Paint { bone, cube, faces, color, glow }
             }
             "style" => {
                 let (mut noise, mut edge) = (None, None);
@@ -711,7 +718,7 @@ mod tests {
         assert!(matches!(&l[2].stmt, Stmt::Cube(c) if c.color == Some([0x8a, 0x5a, 0x2b])));
         assert_eq!(
             l[3].stmt,
-            Stmt::Paint { bone: "b".into(), cube: Some("c".into()), faces: vec![Face::PosY, Face::NegZ], color: [255; 3] }
+            Stmt::Paint { bone: "b".into(), cube: Some("c".into()), faces: vec![Face::PosY, Face::NegZ], color: [255; 3], glow: false }
         );
         assert!(matches!(&l[4].stmt, Stmt::Paint { cube: None, faces, .. } if faces.len() == 6));
         assert_eq!(l[5].stmt, Stmt::Style { noise: Some(0.1), edge: Some(1.0) });

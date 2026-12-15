@@ -45,6 +45,9 @@ enum Cmd {
         /// Ausgabe als JSON (für Skripte und KI)
         #[arg(long)]
         json: bool,
+        /// Zusätzliche Regeln: umr = UMR-Styleguide (Rig, 1-px-Minimum, Texturgrösse, Kontrast)
+        #[arg(long)]
+        profile: Option<String>,
     },
     /// Zeigt Bone-Baum, Würfel und Texturbelegung
     Info {
@@ -279,12 +282,31 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Check { input, json } => {
+        Cmd::Check { input, json, profile } => {
             let m = load(&input)?;
-            let diags = validate::check(&m);
+            let mut diags = validate::check(&m);
+            match profile.as_deref() {
+                None => {}
+                Some("umr") => {
+                    // contrast only makes sense on a real texture, not on blockforge's placeholder colours
+                    let tex = match &m.look.file {
+                        Some(_) => texture::for_model(&m, base_dir(&input)).ok(),
+                        None if m.look.cube_paint.is_empty() && m.look.bone_colors.is_empty() => None,
+                        None => Some(texture::generate(&m)),
+                    };
+                    diags.extend(validate::umr::check(&m, tex.as_ref()));
+                }
+                Some(p) => anyhow::bail!("Profil «{p}» unbekannt (erlaubt: umr)"),
+            }
             let errors = diags.iter().filter(|d| d.level == validate::Level::Error).count();
             if json {
-                println!("{}", serde_json::to_string_pretty(&mcp::diags_json(&m).0)?);
+                let list: Vec<serde_json::Value> = diags.iter().map(|x| serde_json::json!({
+                    "level": if x.level == validate::Level::Error { "error" } else { "warning" },
+                    "code": x.code, "line": x.line, "message": x.msg
+                })).collect();
+                println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                    "errors": errors, "warnings": diags.len() - errors, "diagnostics": list
+                }))?);
             } else {
                 for d in &diags {
                     println!("{d}");

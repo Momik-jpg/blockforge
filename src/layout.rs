@@ -32,7 +32,7 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     m.look.edge = *e;
                 }
             }
-            Stmt::Paint { bone, cube, faces, color } => {
+            Stmt::Paint { bone, cube, faces, color, glow } => {
                 let Some(b) = m.bone(bone) else {
                     return err(l.no, format!("Bone «{bone}» zum Bemalen gibt es (noch) nicht"));
                 };
@@ -42,9 +42,13 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     None => b.cubes.iter().map(|x| x.name.clone()).collect(),
                 };
                 for c in cubes {
-                    let p = m.look.cube_paint.entry((bone.clone(), c)).or_insert([None; 6]);
+                    let p = m.look.cube_paint.entry((bone.clone(), c.clone())).or_insert([None; 6]);
                     for f in faces {
                         p[f.index()] = Some(*color);
+                    }
+                    let g = m.look.cube_glow.entry((bone.clone(), c)).or_insert([false; 6]);
+                    for f in faces {
+                        g[f.index()] = *glow;
                     }
                 }
             }
@@ -186,6 +190,11 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
                     m.look.bone_colors.insert(dst.clone(), c);
                 }
                 for c in &s.cubes {
+                    if let Some(g) = m.look.cube_glow.get(&(src.clone(), c.name.clone())).copied() {
+                        let mut q = g;
+                        q.swap(Face::PosX.index(), Face::NegX.index());
+                        m.look.cube_glow.insert((dst.clone(), c.name.clone()), q);
+                    }
                     if let Some(p) = m.look.cube_paint.get(&(src.clone(), c.name.clone())).copied() {
                         let mut q = p;
                         q.swap(Face::PosX.index(), Face::NegX.index());

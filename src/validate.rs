@@ -372,3 +372,74 @@ mod tests {
         assert!(codes("bone lonely").contains(&"empty-bone"));
     }
 }
+
+/// UMR styleguide (docs/UMR_BLOCKBENCH_NEUAUFBAU_PLAN.md, 27.11.2026) as extra warnings.
+pub mod umr {
+    use super::{Diag, Level};
+    use crate::model::Model;
+    use crate::texture::Texture;
+
+    /// Brightness spread p5..p95 of the visible texels (0..255).
+    pub fn contrast(t: &Texture) -> Option<f64> {
+        let mut l: Vec<f64> = t
+            .rgba
+            .chunks(4)
+            .filter(|p| p[3] >= 128)
+            .map(|p| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64)
+            .collect();
+        if l.len() < 20 {
+            return None;
+        }
+        l.sort_by(|a, b| a.total_cmp(b));
+        let q = |f: f64| l[((l.len() - 1) as f64 * f).round() as usize];
+        Some(q(0.95) - q(0.05))
+    }
+
+    pub fn check(m: &Model, tex: Option<&Texture>) -> Vec<Diag> {
+        let mut d = Vec::new();
+        let mut warn = |code: &'static str, msg: String| d.push(Diag { level: Level::Warn, line: None, code, msg });
+        let bones = m.bones.len();
+        let cubes: usize = m.bones.iter().map(|b| b.cubes.len()).sum();
+        if bones * 2 < cubes {
+            warn("umr-rig", format!("Styleguide: mindestens halb so viele Bones wie Würfel – hier {bones} Bones für {cubes} Würfel. Mehr Körperteile als eigene Bones machen das Modell animierbar."));
+        }
+        let tiny: Vec<String> = m
+            .bones
+            .iter()
+            .flat_map(|b| b.cubes.iter().map(move |c| (b, c)))
+            .filter(|(_, c)| c.size.iter().any(|s| *s > 0.0 && *s < 1.0))
+            .map(|(b, c)| format!("{}.{}", b.name, c.name))
+            .collect();
+        if !tiny.is_empty() {
+            let more = if tiny.len() > 5 { format!(" und {} weitere", tiny.len() - 5) } else { String::new() };
+            warn("umr-tiny", format!("Styleguide: Würfel unter 1 px: {}{more}", tiny.iter().take(5).cloned().collect::<Vec<_>>().join(", ")));
+        }
+        let (w, h) = (m.tex_w, m.tex_h);
+        if !w.is_power_of_two() || !h.is_power_of_two() || w.max(h) > 512 || w.min(h) < 32 || w.max(h) < 64 {
+            warn("umr-texture", format!("Styleguide: Mob-Texturen 64–256 px (Bosse bis 512), Zweierpotenz – hier {w}x{h}"));
+        } else if w.max(h) > 256 {
+            warn("umr-texture", format!("Styleguide: {w}x{h} ist nur für Bosse erlaubt (sonst bis 256)"));
+        }
+        if let Some(c) = tex.and_then(contrast) {
+            if c < 130.0 {
+                warn("umr-contrast", format!("Styleguide: Helligkeitsspanne p5–p95 ist {c:.0}, verlangt sind mindestens 130. Hellere Lichter und dunklere Schatten machen den Mob lesbarer."));
+            }
+        }
+        d
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn rules() {
+            let m = crate::compile("texture 48x48\nbone a\ncube x size 0.5 4 4 at 0 0 0\ncube y size 2 2 2 at 5 0 0\ncube z size 2 2 2 at 9 0 0").unwrap();
+            let codes: Vec<&str> = check(&m, None).iter().map(|d| d.code).collect();
+            assert!(codes.contains(&"umr-rig") && codes.contains(&"umr-tiny") && codes.contains(&"umr-texture"), "{codes:?}");
+            let flat = crate::compile("texture 64x64\nbone a\ncube x size 8 8 8 at 0 0 0\npaint a #808080\nstyle noise 0").unwrap();
+            let t = crate::texture::generate(&flat);
+            assert!(check(&flat, Some(&t)).iter().any(|d| d.code == "umr-contrast"));
+        }
+    }
+}

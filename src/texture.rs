@@ -352,7 +352,8 @@ pub fn generate(m: &Model) -> Texture {
                 let glow = is_glow(m, bi, c, face);
                 // light from above: side faces fade from light (top) to dark (bottom)
                 let base = match face {
-                    Face::PosY => 1.0 + m.look.shade * 0.5,
+                    // Minecraft already lights top faces brighter; baking in more makes thin tops glow like lines
+                    Face::PosY => 1.0 + m.look.shade * 0.12,
                     Face::NegY => 1.0 - m.look.shade * 0.5,
                     _ => 1.0,
                 };
@@ -369,7 +370,7 @@ pub fn generate(m: &Model) -> Texture {
                     if border && !glow {
                         // side faces: the top rim catches light, the bottom rim sits in shadow
                         f *= if side && tv <= 0.0 {
-                            1.0 + m.look.edge * 0.25
+                            1.0 + m.look.edge * 0.08
                         } else if side && tv >= 1.0 {
                             1.0 - m.look.edge * 0.6
                         } else {

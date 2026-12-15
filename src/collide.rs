@@ -59,6 +59,9 @@ fn obb(k: &[Vec3; 8]) -> Obb {
 }
 
 
+/// A hidden corner may come this far (px) out of the body before it counts as visible.
+pub const POKE_TOL: f64 = 0.5;
+
 /// A visible gap: a corner of a contact face is more than this far (px) away from the parent part.
 pub const GAP_TOL: f64 = 0.5;
 
@@ -124,6 +127,43 @@ fn joints(m: &Model) -> Vec<(usize, usize, [usize; 4])> {
 /// Widest opening (px) of a contact face against its parent part in a pose.
 fn opening(ps: &[(usize, usize, [Vec3; 8], Obb)], i: usize, j: usize, face: [usize; 4]) -> f64 {
     face.iter().map(|&k| dist_out(&ps[j].3, ps[i].2[k])).fold(0.0, f64::max)
+}
+
+/// Corners that are hidden inside the body at rest: (part, corner, the ancestor parts that hide it).
+fn hidden_corners(m: &Model, rest: &[(usize, usize, [Vec3; 8], Obb)]) -> Vec<(usize, usize, Vec<usize>)> {
+    let mut out = Vec::new();
+    for (i, p) in rest.iter().enumerate() {
+        let anc: Vec<usize> = m
+            .ancestors(&m.bones[p.0].name)
+            .iter()
+            .filter_map(|a| m.bone_index(a))
+            .collect();
+        let hosts: Vec<usize> = rest.iter().enumerate().filter(|(_, q)| anc.contains(&q.0)).map(|(j, _)| j).collect();
+        for k in 0..8 {
+            // inside with a margin, so corners that only touch the surface don't count
+            let inside: Vec<usize> = hosts.iter().copied().filter(|&j| dist_out(&grow(&rest[j].3, -0.25), p.2[k]) == 0.0).collect();
+            if !inside.is_empty() {
+                out.push((i, k, hosts.clone()));
+            }
+        }
+    }
+    out
+}
+
+fn grow(o: &Obb, m: f64) -> Obb {
+    Obb {
+        c: o.c,
+        axes: o.axes,
+        half: [(o.half[0] + m).max(0.0), (o.half[1] + m).max(0.0), (o.half[2] + m).max(0.0)],
+        min_y: o.min_y - m,
+        lo: [o.lo[0] - m, o.lo[1] - m, o.lo[2] - m],
+        hi: [o.hi[0] + m, o.hi[1] + m, o.hi[2] + m],
+    }
+}
+
+/// How far a hidden corner sticks out of every body part that could hide it.
+fn poke(ps: &[(usize, usize, [Vec3; 8], Obb)], i: usize, k: usize, hosts: &[usize]) -> f64 {
+    hosts.iter().map(|&j| dist_out(&ps[j].3, ps[i].2[k])).fold(f64::MAX, f64::min)
 }
 
 /// Joints that are shut in the layout but open in the rest pose (a bone rotation lifts a part off).
@@ -202,6 +242,7 @@ fn boxes(m: &Model, pose: &Pose) -> Vec<(usize, usize, Obb)> {
 
 pub fn check(m: &Model) -> Vec<Diag> {
     let mut d = rest_gaps(m);
+    d.extend(coplanar(m));
     if m.animations.is_empty() {
         return d;
     }
@@ -235,17 +276,25 @@ pub fn check(m: &Model) -> Vec<Diag> {
 
     let joint_faces = joints(m);
     let rest_parts = parts(m, &Pose::new());
+    let hidden = hidden_corners(m, &rest_parts);
     for a in &m.animations {
         let steps = ((a.length * 20.0).ceil() as usize).clamp(16, 400);
         let mut gap_at: Option<(f64, usize, usize)> = None;
+        let mut poke_at: Option<(f64, f64, usize)> = None; // (px, time, part)
         // worst moment per cube pair: (depth, time)
         let mut worst: Vec<(usize, usize, f64, f64)> = Vec::new();
         let mut ground: Option<(f64, f64, usize)> = None;
         for s in 0..=steps {
             let t = a.length * s as f64 / steps as f64;
             let now = boxes(m, &anim::pose_at(a, t));
+            let pnow = parts(m, &anim::pose_at(a, t));
+            for (i, k, hosts) in &hidden {
+                let out = poke(&pnow, *i, *k, hosts);
+                if out > POKE_TOL && poke_at.is_none_or(|p| out > p.0) {
+                    poke_at = Some((out, t, *i));
+                }
+            }
             if gap_at.is_none() && !joint_faces.is_empty() {
-                let pnow = parts(m, &anim::pose_at(a, t));
                 for &(i, j, face) in &joint_faces {
                     // only joints that are shut at rest, so this and rest_gaps don't double up;
                     // at a joint the limb turns around a pivot, so allow the joint tolerance
@@ -304,6 +353,18 @@ pub fn check(m: &Model) -> Vec<Diag> {
                 line: a.line,
                 code: "anim-clip",
                 msg: format!("Animation «{}»: noch {} weitere Überschneidungen", a.name, worst.len() - MAX),
+            });
+        }
+        if let Some((out, t, i)) = poke_at {
+            let b = &m.bones[rest_parts[i].0];
+            d.push(Diag {
+                level: Level::Warn,
+                line: a.line,
+                code: "anim-poke",
+                msg: format!(
+                    "Animation «{}» bei {:.2} s: eine versteckte Ecke von {}.{} sticht {:.1} px aus dem Körper. Den Teil tiefer in den Körper stecken, schmaler machen, den Pivot tiefer setzen oder den Winkel verkleinern.",
+                    a.name, t, b.name, b.cubes[rest_parts[i].1].name, out
+                ),
             });
         }
         if let Some((t, i, j)) = gap_at {
@@ -386,9 +447,91 @@ cube tail size 4 4 8 from -2 8 5.5
     }
 
     #[test]
+    fn hidden_leg_top_poking_out_is_found() {
+        // thigh top hidden in a short hip block; swinging 40° pushes its upper corner out the front
+        let src = "bone hips pivot 0 8 0
+cube h size 6 4 4 from -3 6 -2
+                   bone leg parent hips pivot 1.5 7.5 0
+cube t size 2 6.5 3.5 from 0.5 3 -1.75
+                   anim walk length 1 loop
+swing leg rot x 40
+";
+        let c: Vec<String> = check(&crate::compile(src).unwrap()).iter().map(|d| d.code.to_string()).collect();
+        assert!(c.contains(&"anim-poke".to_string()), "{c:?}");
+        let calm = src.replace("rot x 40", "rot x 5");
+        let c: Vec<String> = check(&crate::compile(&calm).unwrap()).iter().map(|d| d.code.to_string()).collect();
+        assert!(!c.contains(&"anim-poke".to_string()), "{c:?}");
+    }
+
+    #[test]
+    fn flush_side_faces_flicker() {
+        let m = crate::compile("bone body
+cube c size 6 6 6 from -3 6 -3
+bone leg parent body
+cube u size 2 6 2 from 1 2 -1").unwrap();
+        assert!(coplanar(&m).iter().any(|d| d.msg.contains("+x")), "{:#?}", coplanar(&m));
+        let ok = crate::compile("bone body
+cube c size 6 6 6 from -3 6 -3
+bone leg parent body
+cube u size 2 6 2 from 0.75 2 -1").unwrap();
+        assert!(coplanar(&ok).is_empty());
+    }
+
+    #[test]
     fn example_mob_has_no_clips() {
         let m = crate::compile(include_str!("../examples/test_mob.bf")).unwrap();
         let d = check(&m);
         assert!(d.is_empty(), "{d:#?}");
     }
+}
+
+/// Faces of two different cubes that lie in the same plane, look the same way and overlap:
+/// Minecraft draws both and they flicker (z-fighting). Checked in the rest pose for cubes that are
+/// axis-aligned there.
+pub fn coplanar(m: &Model) -> Vec<Diag> {
+    const EPS: f64 = 0.01;
+    let ps = parts(m, &Pose::new());
+    let aligned = |o: &Obb| {
+        o.axes.iter().all(|a| a.iter().filter(|v| v.abs() > 1e-6).count() <= 1)
+    };
+    let name = |i: usize| format!("{}.{}", m.bones[ps[i].0].name, m.bones[ps[i].0].cubes[ps[i].1].name);
+    let side = ["x", "y", "z"];
+    let mut d = Vec::new();
+    for i in 0..ps.len() {
+        if !aligned(&ps[i].3) {
+            continue;
+        }
+        for j in i + 1..ps.len() {
+            if !aligned(&ps[j].3) {
+                continue;
+            }
+            let (a, b) = (&ps[i].3, &ps[j].3);
+            for ax in 0..3 {
+                let (o1, o2) = ((ax + 1) % 3, (ax + 2) % 3);
+                let overlap = |k: usize| (a.hi[k].min(b.hi[k]) - a.lo[k].max(b.lo[k])).max(0.0);
+                let area = overlap(o1) * overlap(o2);
+                if area < 0.25 {
+                    continue;
+                }
+                let same_max = (a.hi[ax] - b.hi[ax]).abs() < EPS;
+                let same_min = (a.lo[ax] - b.lo[ax]).abs() < EPS;
+                if same_max || same_min {
+                    let dir = if same_max { "+" } else { "-" };
+                    d.push(Diag {
+                        level: Level::Warn,
+                        line: m.bones[ps[j].0].line,
+                        code: "coplanar",
+                        msg: format!(
+                            "{} und {} haben eine Fläche in derselben Ebene ({dir}{}): im Spiel flackert das. Einen der Würfel 0.25 px verschieben oder schmaler machen.",
+                            name(i),
+                            name(j),
+                            side[ax]
+                        ),
+                    });
+                    break;
+                }
+            }
+        }
+    }
+    d
 }

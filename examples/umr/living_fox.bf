@@ -20,7 +20,7 @@ bone body pivot 0 9 0
 
 bone hips parent body pivot 0 10 3
   cube hips size 6 6 5 from -3 6.5 3
-  cube tail_collar size 4 4 1.5 from -2 8.5 7.5        # Fellkragen verdeckt den Schwanzansatz
+  cube tail_collar size 4 3.5 1.5 from -2 8.5 7.5        # Fellkragen verdeckt den Schwanzansatz
   paint hips #d4691f
   paint hips.hips bottom #f2e6d0
   mark hips.hips top 2 0 2 5 #a84a14
@@ -33,7 +33,7 @@ bone head parent body pivot 0 11.5 -7
   cube right_cheek size 1 2 3 from 3 10 -12
   cube left_cheek size 1 2 3 from -4 10 -12
   cube snout size 3 2 4 from -1.5 10 -17
-  cube nose size 2 1 1 from -1 11 -17.5
+  cube nose size 2 1 1 from -1 10.75 -17.5
   paint head #d4691f
   paint head.right_cheek #f2e6d0
   paint head.left_cheek #f2e6d0
@@ -91,11 +91,29 @@ bone tail_tip parent tail3 pivot 0 10.5 18
 bone moss parent body pivot 0 12 -1.5
   cube shoulder_moss size 4 1 5 from -2 12 -4
   cube hip_moss size 3 1 3 from -1.5 12 4
-  cube cap size 2 1 2 from 0.5 14 4.5
-  cube cap_stem size 1 1 1 from 1 13 5
   paint moss #4f8f3a
-  paint moss.cap_stem #e8e0c8
-  paint moss.cap #7dffb0 glow
+
+bone mushrooms parent moss pivot 0.5 13 5
+  cube stem size 1 2 1 from 0.5 13 4.5
+  cube cap size 3 1 3 from -0.5 15 3.5
+  cube cap_top size 2 1 2 from 0 16 4
+  cube small_stem size 1 1 1 from -1.5 13 5.5
+  cube small_cap size 2 1 2 from -2 14 5
+  paint mushrooms.stem #e8e0c8
+  paint mushrooms.small_stem #e8e0c8
+  paint mushrooms.cap #2f9e7a
+  paint mushrooms.cap_top #36b88c
+  paint mushrooms.small_cap #2f9e7a
+  paint mushrooms.cap bottom #9dffd6 glow             # leuchtende Lamellen
+  paint mushrooms.small_cap bottom #9dffd6 glow
+  mark mushrooms.cap top 0.5 0.5 0.5 0.5 #c8ffe8 glow  # leuchtende Punkte
+  mark mushrooms.cap top 2 2 0.5 0.5 #c8ffe8 glow
+  mark mushrooms.cap top 2 0.5 0.5 0.5 #c8ffe8 glow
+  mark mushrooms.cap_top top 0.5 1 0.5 0.5 #c8ffe8 glow
+  mark mushrooms.cap_top top 1.5 0.5 0.5 0.5 #c8ffe8 glow
+  mark mushrooms.small_cap top 1 0.5 0.5 0.5 #c8ffe8 glow
+  mark mushrooms.cap front 0 0 3 1 #26806a
+  mark mushrooms.cap front 1 0 1 1 #c8ffe8 glow
 
 bone sprout parent moss pivot 0 13 -1.5
   cube stem size 1 3 1 from -0.5 13 -2
@@ -104,34 +122,34 @@ bone sprout parent moss pivot 0 13 -1.5
   paint sprout.leaf #a6ff5c glow
 
 # --- Vorderbeine (mit Wurzelring) ------------------------------------
-bone front_right_leg parent body pivot 2 7.5 -5
-  cube upper size 2 4 2 from 1 4 -6
+bone front_right_leg parent body pivot 1.75 7.5 -5
+  cube upper size 2 4 2 from 0.75 4 -6
   paint front_right_leg #d4691f
 
-bone front_right_lower parent front_right_leg pivot 2 4 -5
-  cube lower size 2 3.5 2 from 1 1 -6
-  cube root_ring size 2 1 2 from 1 3 -6 inflate 0.25
+bone front_right_lower parent front_right_leg pivot 1.75 4 -5
+  cube lower size 2 3 2 from 0.75 1 -6
+  cube root_ring size 2 1 2 from 0.75 2.5 -6 inflate 0.25
   paint front_right_lower #1f1612
   paint front_right_lower.root_ring #6b4a2a
 
-bone front_right_paw parent front_right_lower pivot 2 1 -5
-  cube paw size 2 1 3 from 1 0 -7
+bone front_right_paw parent front_right_lower pivot 1.75 1 -5
+  cube paw size 2 1 3 from 0.75 0 -7
   paint front_right_paw #1f1612
 mirror front_right_leg -> front_left_leg
 mirror front_right_lower -> front_left_lower
 mirror front_right_paw -> front_left_paw
 
 # --- Hinterbeine ------------------------------------------------------
-bone back_right_leg parent hips pivot 2 8 5.5
-  cube thigh size 3 4 4 from 0.5 5 3.5
+bone back_right_leg parent hips pivot 1.5 8 5.5
+  cube thigh size 2.5 4 4 from 0.25 5 3.5
   paint back_right_leg #d4691f
 
-bone back_right_lower parent back_right_leg pivot 2 5 6
-  cube lower size 2 4 2 from 1 1 5
+bone back_right_lower parent back_right_leg pivot 1.5 5 6
+  cube lower size 2 4 2 from 0.5 1 5
   paint back_right_lower #1f1612
 
-bone back_right_paw parent back_right_lower pivot 2 1 6
-  cube paw size 2 1 3 from 1 0 4
+bone back_right_paw parent back_right_lower pivot 1.5 1 6
+  cube paw size 2 1 3 from 0.5 0 4
   paint back_right_paw #1f1612
 mirror back_right_leg -> back_left_leg
 mirror back_right_lower -> back_left_lower
@@ -165,6 +183,7 @@ anim idle length 3 loop
   swing right_ear rot z 6
   swing left_ear rot z -6 phase 0.3
   swing sprout rot z 6
+  swing mushrooms rot z 4 phase 0.5
   swing body scale y 0.015 offset 1
 
 anim attack length 0.6

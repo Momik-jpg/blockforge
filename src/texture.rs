@@ -204,7 +204,7 @@ pub fn debug(m: &Model) -> Texture {
         (Face::PosX, [220, 80, 80]),
         (Face::NegX, [80, 170, 90]),
         (Face::PosY, [235, 235, 235]),
-        (Face::NegY, [90, 90, 90]),
+        (Face::NegY, [165, 165, 165]), // light enough that the dark "U" stays readable
         (Face::NegZ, [80, 120, 220]),
         (Face::PosZ, [230, 190, 70]),
     ];

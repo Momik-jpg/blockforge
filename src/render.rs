@@ -440,12 +440,19 @@ fn fit_scale(m: &Model, pose: &Pose, view: View, size: u32) -> f64 {
     (size as f64 * 0.84) / span
 }
 
+pub fn encode_png(img: &Image) -> anyhow::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut buf, img.w, img.h);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()?.write_image_data(&img.rgb)?;
+    }
+    Ok(buf)
+}
+
 pub fn write_png(img: &Image, path: &std::path::Path) -> anyhow::Result<()> {
-    let file = std::fs::File::create(path)?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.w, img.h);
-    enc.set_color(png::ColorType::Rgb);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()?.write_image_data(&img.rgb)?;
+    std::fs::write(path, encode_png(img)?)?;
     Ok(())
 }
 

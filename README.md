@@ -103,6 +103,29 @@ Danach `http://127.0.0.1:8765/` im Browser öffnen. Die Seite zeigt das Modell i
 
 Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --anim walk --time 0.25`.
 
+## MCP-Server für KI-Assistenten
+
+`blockforge mcp` spricht das Model Context Protocol über stdio. Damit kann eine KI wie Claude Code blockforge direkt als Werkzeug benutzen und bekommt Vorschaubilder als Bild zurück.
+
+| Werkzeug | Was es macht |
+|---|---|
+| `syntax` | Gibt diese Anleitung zurück |
+| `check` | Prüft eine `.bf`/`.geo.json` oder direkt `.bf`-Text (`source`) |
+| `info` | Bone-Baum, Würfel, UV und Animationen als JSON |
+| `preview` | PNG-Bild mit Textur, Testmuster oder Farben, Pose oder Animationszeit, plus Prüfergebnis |
+| `build` | Schreibt `.geo.json`, `.animation.json` und die Textur, auch direkt in einen Mod-Ordner |
+
+**Sicherheit:** Der Server liest und schreibt nur innerhalb von `--root` (Standard: aktueller Ordner). Pfade ausserhalb werden abgelehnt. Er sendet nichts ins Internet.
+
+In Claude Code einbinden (einmalig, gilt dann in allen Projekten):
+
+```powershell
+cargo build --release
+claude mcp add blockforge --scope user -- "C:\Users\Andrin\Desktop\Projekte\blockforge\target\release\blockforge.exe" mcp --root "C:\Users\Andrin\Desktop\Projekte"
+```
+
+Hinweis: Solange der Server läuft, ist die `.exe` gesperrt. Vor `cargo build --release` die Claude-Sitzungen schliessen, die blockforge benutzen.
+
 ## Prüfregeln (`check`)
 
 | Code | Stufe | Was |

@@ -41,16 +41,14 @@ bone hips parent body pivot 0 11 3
 bone neck parent body pivot 0 13.5 -7.5
   cube neck size 4.5 5 3.5 from -2.25 11 -10
   cube nape size 5 2 3.5 from -2.5 15 -9.5
-  cube throat size 3.5 3.5 1 from -1.75 11.5 -10.75
   paint neck #d4691f
   paint neck.neck front bottom #f2e6d0
-  paint neck.throat #f2e6d0
   mark neck.nape top 1 0 3 3.5 #b8551a              # dunklerer Nacken
   mark neck.nape back 0 0 5 1 #b8551a
 
 bone head parent neck pivot 0 14 -9.5
   cube skull size 6 5 4 from -3 13.5 -13
-  cube ruff size 7.5 2 2.5 from -3.75 12.5 -12.5
+  cube ruff size 7 2 2.5 from -3.5 12.5 -12.5
   cube muzzle size 3 2.5 3.5 from -1.5 13.5 -16.5
   cube nose size 2 1.25 1 from -1 15 -17.25
   paint head #d4691f
@@ -74,8 +72,8 @@ bone head parent neck pivot 0 14 -9.5
   mark head.skull front 4 1.5 1.5 0.5 #92dc34 glow
   mark head.skull front 0.5 1.75 0.25 0.25 #b85a1c    # Mandelform aussen unten
   mark head.skull front 5.25 1.75 0.25 0.25 #b85a1c
-  mark head.skull front 1.5 1 0.5 1 #0a0d08           # Pupille, zur Nase versetzt
-  mark head.skull front 4 1 0.5 1 #0a0d08
+  mark head.skull front 1.5 1 0.25 1 #0a0d08          # Schlitzpupille, zur Nase versetzt
+  mark head.skull front 4.25 1 0.25 1 #0a0d08
   mark head.skull front 0.75 1 0.25 0.25 #ffffff glow # Glanzpunkt
   mark head.skull front 4.75 1 0.25 0.25 #ffffff glow
   mark head.skull front 1.75 2 0.25 1.5 #3a1a0c       # Tränenstreifen vom inneren Winkel

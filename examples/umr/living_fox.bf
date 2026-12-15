@@ -86,8 +86,8 @@ bone jaw parent head pivot 0 13.5 -13
   paint jaw #f2e6d0
 
 bone right_ear parent head pivot 2 18 -10.5 rotate -8 0 -20
-  cube base size 3.5 1.5 1 from 0.25 18 -11
-  cube mid size 2.5 1.5 1 from 0.75 19.5 -11
+  cube base size 3.5 1.5 1.5 from 0.25 18 -11.25
+  cube mid size 2.5 1.5 1.25 from 0.75 19.5 -11.125
   cube tip size 1.5 1 1 from 1.25 21 -11
   paint right_ear #d4691f
   paint right_ear.base back #2a1d16
@@ -99,13 +99,12 @@ mirror right_ear -> left_ear
 
 # --- Schwanz: buschige Lunte mit Bogen nach oben, heller Unterseite, dunklem Band
 bone tail1 parent hips pivot 0 13 8 rotate 25 0 0
-  cube t1 size 3 3 4 from -1.5 10 7
+  cube t1 size 4 4 4.5 from -2 9.5 6.5
   paint tail1 #d4691f
-  mark tail1.t1 top 1 0 1 4 #a84a14
+  mark tail1.t1 top 1.5 0 1 4.5 #a84a14
 
 bone tail2 parent tail1 pivot 0 11.5 11 rotate -8 0 0
-  cube t2 size 5 5 5 from -2.5 9 10
-  cube t2_fluff size 5.5 4 3 from -2.75 9.5 11.5
+  cube t2 size 5.5 5 5 from -2.75 9 10
   paint tail2 #d4691f
   paint tail2.t2 bottom #e8d2b0
   mark tail2.t2 top 1 0 3 4 #b8551a

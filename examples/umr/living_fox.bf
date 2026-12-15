@@ -389,16 +389,16 @@ anim stretch length 2
   key body rot 1.4 -15 0 0
   key body rot 2 0 0 0 ease easeInOutSine
   key body pos 0 0 0 0
-  key body pos 0.6 0 -1 0 ease easeInOutSine
-  key body pos 1.4 0 -1 0
+  key body pos 0.6 0 0.5 0 ease easeInOutSine
+  key body pos 1.4 0 0.5 0
   key body pos 2 0 0 0 ease easeInOutSine
   key front_right_leg rot 0 0 0 0
-  key front_right_leg rot 0.6 -45 0 0 ease easeInOutSine
-  key front_right_leg rot 1.4 -45 0 0
+  key front_right_leg rot 0.6 40 0 0 ease easeInOutSine
+  key front_right_leg rot 1.4 40 0 0
   key front_right_leg rot 2 0 0 0 ease easeInOutSine
   key front_left_leg rot 0 0 0 0
-  key front_left_leg rot 0.6 -45 0 0 ease easeInOutSine
-  key front_left_leg rot 1.4 -45 0 0
+  key front_left_leg rot 0.6 40 0 0 ease easeInOutSine
+  key front_left_leg rot 1.4 40 0 0
   key front_left_leg rot 2 0 0 0 ease easeInOutSine
   key back_right_leg rot 0 0 0 0
   key back_right_leg rot 0.6 15 0 0 ease easeInOutSine

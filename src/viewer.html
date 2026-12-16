@@ -143,11 +143,6 @@ function sample(track, t) {
   if (b.ease === 'step') return a.v;
   if (b.ease === 'catmullrom') { const p0 = i>0?k[i-1].v:a.v, p3 = i+2<=last?k[i+2].v:b.v; return [0,1,2].map(c => catmull(p0[c],a.v[c],b.v[c],p3[c],x)); }
   const y = ease(b.ease, x); return [0,1,2].map(c => a.v[c]+(b.v[c]-a.v[c])*y); }
-function poseAt(anim, t) {
-  if (!anim) return {};
-  t = anim.loop === 'loop' ? ((t % anim.length) + anim.length) % anim.length : Math.min(anim.length, Math.max(0, t));
-  return poseAtTime(anim, t);
-}
 function poseAtTime(anim, t) {
   const pose = {};
   for (const tr of anim.tracks) { const p = pose[tr.bone] ||= {rot:[0,0,0], pos:[0,0,0], scale:[1,1,1]};
@@ -352,18 +347,42 @@ function fillUi(keepAnim) {
   $('#bones').innerHTML = data.bones.map((b,i) => `<li><span class="sw" style="background:rgb(${PALETTE[i%PALETTE.length]})"></span>${b.name}</li>`).join('');
   $('#diags').innerHTML = data.diags.length ? data.diags.map(d => `<div class="diag ${d.startsWith('FEHLER')?'err':''}">${d.replace(/</g,'&lt;')}</div>`).join('') : '<div style="color:#7bd88f;font-size:13px">✓ keine Probleme</div>';
 }
+function setPlaying(value) {
+  playing = value;
+  $('#play').textContent = playing ? '⏸ Pause' : '▶ Abspielen';
+}
 function frame(now) {
-  const dt = (now - last)/1000; last = now; const a = currentAnim();
+  const dt = Math.max(0, now - last)/1000; last = now; const a = currentAnim();
   if (data && (data !== fittedData || a !== fittedAnim)) { measure(a); fittedData = data; fittedAnim = a; }
-  if (a && playing) { t += dt * +$('#speed').value; if (a.loop !== 'loop' && t > a.length) t = a.length; }
-  if (a) { $('#scrub').value = Math.round(((a.loop==='loop' ? t % a.length : Math.min(t,a.length)) / a.length) * 1000);
-           $('#time').textContent = `${(a.loop==='loop' ? t % a.length : Math.min(t,a.length)).toFixed(2)} s / ${a.length} s`; }
-  else $('#time').textContent = 'Ruhepose';
-  draw(poseAt(a, t)); requestAnimationFrame(frame); }
+  if (a) {
+    // Only playback wraps. A paused scrub at 100% samples the final key.
+    if (playing) t += dt * +$('#speed').value;
+    if (playing && a.loop === 'loop' && a.length > 0) t %= a.length;
+    else if (t >= a.length) {
+      t = a.length;
+      if (playing) setPlaying(false);
+    }
+    $('#scrub').value = a.length > 0 ? Math.round(t/a.length * 1000) : 0;
+    $('#time').textContent = `${t.toFixed(2)} s / ${a.length} s`;
+  } else {
+    $('#scrub').value = 0;
+    $('#time').textContent = 'Ruhepose';
+  }
+  draw(a ? poseAtTime(a, t) : {}); requestAnimationFrame(frame);
+}
 
-$('#anim').onchange = () => { t = 0; playing = true; $('#play').textContent = '⏸ Pause'; };
-$('#play').onclick = () => { const a = currentAnim(); if (a && a.loop !== 'loop' && t >= a.length) t = 0; playing = !playing; $('#play').textContent = playing ? '⏸ Pause' : '▶ Abspielen'; };
-$('#scrub').oninput = e => { const a = currentAnim(); if (!a) return; playing = false; $('#play').textContent = '▶ Abspielen'; t = e.target.value/1000 * a.length; };
+$('#anim').onchange = () => { t = 0; setPlaying(true); };
+$('#play').onclick = () => {
+  const a = currentAnim();
+  if (!playing && a && t >= a.length) t = 0;
+  setPlaying(!playing);
+};
+$('#scrub').oninput = e => {
+  const a = currentAnim();
+  if (!a) return;
+  setPlaying(false);
+  t = e.target.value/1000 * a.length;
+};
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => Object.assign(cam, VIEWS[b.dataset.view]));
 // one finger/mouse = rotate, two fingers = pinch zoom, double tap = reset
 let drag = null, pinch = null, lastTap = 0;

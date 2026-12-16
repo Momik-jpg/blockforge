@@ -12,16 +12,36 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::model::Model;
-use crate::render::{self, BonePose, Pose, View};
-use crate::{anim, build, texture, validate};
+use crate::render::{self, BonePose, Pose};
+use crate::{build, texture, validate};
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const README: &str = include_str!("../README.md");
 
+/// syntax topics: (name, README heading it starts at)
+const TOPICS: &[(&str, &str)] = &[
+    ("sprache", "## Sprache `.bf`"),
+    ("texturen", "## Texturen"),
+    ("animationen", "## Animationen"),
+    ("pruefregeln", "## Prüfregeln (`check`)"),
+    ("befehle", "## Befehle"),
+    ("alles", "# blockforge"),
+];
+
+/// One `## ` chapter of the README.
+fn section(topic: &str) -> String {
+    let head = TOPICS.iter().find(|t| t.0 == topic).map(|t| t.1).unwrap_or("");
+    let Some(start) = README.find(head) else { return README.to_string() };
+    let rest = &README[start + head.len()..];
+    let end = rest.find("\n## ").map(|e| start + head.len() + e).unwrap_or(README.len());
+    README[start..end].trim_end().to_string()
+}
+
 const INSTRUCTIONS: &str = "blockforge baut Minecraft-GeckoLib-Modelle aus .bf-Textdateien. \
-Ablauf: zuerst `syntax` lesen, dann .bf schreiben (eigene Datei-Werkzeuge oder `source`), \
-mit `check` prüfen, mit `preview` als Bild ansehen (auch Animationen via anim/time oder pose), \
-am Ende `build`. Koordinaten wie Blockbench: Pixel, Y oben, front = -z, rechte Seite des Mobs = +x.";
+Ablauf: zuerst `syntax` lesen, für einen schnellen Start eine Vorlage über `template` holen, \
+dann .bf schreiben (eigene Datei-Werkzeuge oder `source`), mit `check` prüfen (Warnungen nennen Zeile und Abhilfe), \
+mit `preview` ansehen: `focus` für Details wie das Gesicht, `anim` + `frames` für ganze Bewegungen, \
+`compare_file`/`compare_source` für vorher/nachher. Am Ende `build`. Koordinaten wie Blockbench: Pixel, Y oben, front = -z, rechte Seite des Mobs = +x.";
 
 pub fn run(root: &Path) -> anyhow::Result<()> {
     let root = normalize(&std::path::absolute(root)?);
@@ -68,7 +88,7 @@ fn handle(root: &Path, msg: &Value) -> Option<Value> {
             let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match name {
-                "syntax" | "check" | "info" | "preview" | "build" => Ok(call(root, name, &args)),
+                "syntax" | "template" | "check" | "info" | "preview" | "build" => Ok(call(root, name, &args)),
                 _ => Err((-32602, format!("Unbekanntes Werkzeug «{name}»"))),
             }
         }
@@ -93,14 +113,29 @@ fn tools() -> Value {
         ("pose", json!({"type": "object", "description": "Zusätzliche Rotation pro Bone in Grad, z. B. {\"right_arm\": [90,0,0]}", "additionalProperties": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}})),
         ("texture", json!({"type": "string", "enum": ["texture", "uvtest", "flat"], "description": "texture (Standard), uvtest = Testmuster R L O U V H, flat = Farbe pro Bone"})),
         ("size", json!({"type": "integer", "minimum": 64, "maximum": 1024, "description": "Pixel pro Ansicht (Standard 256)"})),
+        ("focus", json!({"type": "string", "description": "Nahansicht: Kamera auf diesen Bone und alles, was daran hängt, z. B. head für Augen und Schnauze"})),
+        ("frames", json!({"type": "integer", "minimum": 2, "maximum": 12, "description": "Filmstreifen: so viele gleichmässig verteilte Zeitpunkte von anim in einem Bild, alle mit derselben Kamera"})),
+        ("compare_file", json!({"type": "string", "description": "Vorher-nachher: ältere Fassung als Datei, erscheint links bzw. oben"})),
+        ("compare_source", json!({"type": "string", "description": "Vorher-nachher: ältere Fassung als .bf-Text"})),
     ] {
         preview_props.insert(k.into(), v);
     }
     json!([
         {
             "name": "syntax",
-            "description": "Gibt die Anleitung zur .bf-Sprache, zu Texturen, Animationen und Prüfregeln zurück. Vor dem ersten Modell lesen.",
-            "inputSchema": { "type": "object", "properties": {} },
+            "description": "Anleitung zur .bf-Sprache. Ohne topic: alles fürs Modellieren (Sprache, Texturen, Animationen, Prüfregeln). Vor dem ersten Modell lesen; danach gezielt ein topic nachschlagen.",
+            "inputSchema": { "type": "object", "properties": {
+                "topic": { "type": "string", "enum": TOPICS.iter().map(|t| t.0).collect::<Vec<_>>(), "description": "Nur dieses Kapitel: sprache, texturen, animationen, pruefregeln, befehle (Kommandozeile) oder alles (ganzes README)" }
+            } },
+            "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "template",
+            "description": "Fertige .bf-Vorlagen als Ausgangspunkt (Zweibeiner, Vierbeiner, Flieger, Spinne, Schleim). Ohne name: Liste. Mit name: der .bf-Text, auf Wunsch mit eigenem Modellnamen (model).",
+            "inputSchema": { "type": "object", "properties": {
+                "name": { "type": "string", "enum": crate::templates::TEMPLATES.iter().map(|t| t.0).collect::<Vec<_>>() },
+                "model": { "type": "string", "description": "Modellname für die Zeile `model …`" }
+            } },
             "annotations": { "readOnlyHint": true }
         },
         {
@@ -184,12 +219,46 @@ fn inside(root: &Path, p: &str) -> anyhow::Result<PathBuf> {
     let raw = Path::new(p);
     let full = normalize(&if raw.is_absolute() { raw.to_path_buf() } else { root.join(raw) });
     let lower = |x: &Path| x.to_string_lossy().to_lowercase().replace('/', "\\");
-    let (f, r) = (lower(&full), lower(root));
-    if f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\'))) {
+    let within = |f: &Path, r: &Path| {
+        let (f, r) = (lower(f), lower(r));
+        f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\')))
+    };
+    // second check on the real location, so a symlink inside the folder cannot lead out of it
+    let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if within(&full, root) && within(&real_path(&full), &real_root) {
         Ok(full)
     } else {
         anyhow::bail!("Pfad {} liegt ausserhalb des erlaubten Ordners {}", full.display(), root.display())
     }
+}
+
+/// The real location of a path with all symlinks resolved; for a file that does not exist yet,
+/// its nearest existing folder is resolved and the rest appended.
+fn real_path(p: &Path) -> PathBuf {
+    let mut existing = p.to_path_buf();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        match (existing.file_name().map(|n| n.to_os_string()), existing.parent()) {
+            (Some(n), Some(parent)) => {
+                rest.push(n);
+                existing = parent.to_path_buf();
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+    let mut out = std::fs::canonicalize(&existing).unwrap_or(existing);
+    for n in rest.iter().rev() {
+        out.push(n);
+    }
+    out
+}
+
+/// A `texture … file …` must not reach outside the folder either.
+fn texture_inside(root: &Path, m: &Model, dir: &Path) -> anyhow::Result<()> {
+    if let Some(f) = &m.look.file {
+        inside(root, &dir.join(f).to_string_lossy()).map_err(|e| anyhow::anyhow!("Textur: {e}"))?;
+    }
+    Ok(())
 }
 
 /// Model plus the folder that relative texture files are resolved against.
@@ -199,9 +268,14 @@ fn model(root: &Path, args: &Value) -> anyhow::Result<(Model, PathBuf, Option<Pa
             let p = inside(root, f)?;
             let m = crate::load(&p)?;
             let dir = p.parent().unwrap_or(root).to_path_buf();
+            texture_inside(root, &m, &dir)?;
             Ok((m, dir, Some(p)))
         }
-        (None, Some(s)) => Ok((crate::compile(s)?, root.to_path_buf(), None)),
+        (None, Some(s)) => {
+            let m = crate::compile(s)?;
+            texture_inside(root, &m, root)?;
+            Ok((m, root.to_path_buf(), None))
+        }
         (None, None) => anyhow::bail!("file oder source angeben"),
     }
 }
@@ -230,7 +304,30 @@ pub fn diags_json(m: &Model) -> (Value, String) {
 
 fn call_inner(root: &Path, name: &str, args: &Value) -> anyhow::Result<Value> {
     match name {
-        "syntax" => Ok(ok(vec![text(README)], None)),
+        "syntax" => {
+            let topic = args.get("topic").and_then(|t| t.as_str()).unwrap_or("modell");
+            let body = match topic {
+                "alles" => README.to_string(),
+                "modell" => ["sprache", "texturen", "animationen", "pruefregeln"].iter().map(|t| section(t)).collect::<Vec<_>>().join("\n"),
+                t if TOPICS.iter().any(|x| x.0 == t) => section(t),
+                t => anyhow::bail!("topic «{t}» gibt es nicht. Erlaubt: {}", TOPICS.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")),
+            };
+            let more = if topic == "modell" { "\n\nWeitere Kapitel mit topic: befehle (Kommandozeile), alles (ganzes README). Vorlagen: Werkzeug template." } else { "" };
+            Ok(ok(vec![text(format!("{body}{more}"))], None))
+        }
+        "template" => match args.get("name").and_then(|n| n.as_str()) {
+            None => {
+                let list: Vec<String> = crate::templates::TEMPLATES.iter().map(|t| format!("- {}: {}", t.0, t.1)).collect();
+                Ok(ok(vec![text(format!("Vorlagen (mit name abrufen):\n{}", list.join("\n")))], None))
+            }
+            Some(n) => {
+                let model = args.get("model").and_then(|m| m.as_str()).unwrap_or(n);
+                let src = crate::templates::instantiate(n, model).ok_or_else(|| {
+                    anyhow::anyhow!("Vorlage «{n}» gibt es nicht. Erlaubt: {}", crate::templates::TEMPLATES.iter().map(|t| t.0).collect::<Vec<_>>().join(", "))
+                })?;
+                Ok(ok(vec![text(src)], None))
+            }
+        },
         "check" => {
             let (m, _, _) = model(root, args)?;
             let (j, s) = diags_json(&m);
@@ -243,46 +340,58 @@ fn call_inner(root: &Path, name: &str, args: &Value) -> anyhow::Result<Value> {
         }
         "preview" => {
             let (m, dir, _) = model(root, args)?;
-            let mut pose = Pose::new();
-            if let Some(n) = args.get("anim").and_then(|a| a.as_str()) {
-                let a = m
-                    .animations
-                    .iter()
-                    .find(|a| a.name == n)
-                    .ok_or_else(|| anyhow::anyhow!("Animation «{n}» gibt es nicht"))?;
-                pose = anim::pose_at(a, args.get("time").and_then(|t| t.as_f64()).unwrap_or(0.0));
-            }
+            let mut extra = Pose::new();
             if let Some(Value::Object(p)) = args.get("pose") {
                 for (bone, v) in p {
-                    if m.bone(bone).is_none() {
-                        anyhow::bail!("Pose für unbekannten Bone «{bone}»");
-                    }
                     let r: Vec<f64> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
                     if r.len() != 3 {
                         anyhow::bail!("Pose «{bone}»: genau drei Zahlen [x, y, z]");
                     }
-                    let e = pose.entry(bone.clone()).or_insert_with(BonePose::default);
+                    let e = extra.entry(bone.clone()).or_insert_with(BonePose::default);
                     for i in 0..3 {
                         e.rot[i] += r[i];
                     }
                 }
             }
-            let tex = match args.get("texture").and_then(|t| t.as_str()).unwrap_or("texture") {
-                "flat" => None,
-                "uvtest" => Some(texture::debug(&m)),
-                _ => Some(texture::for_model(&m, &dir)?),
+            let mode = args.get("texture").and_then(|t| t.as_str()).unwrap_or("texture");
+            let tex_for = |m: &Model, dir: &Path| -> anyhow::Result<Option<texture::Texture>> {
+                Ok(match mode {
+                    "flat" => None,
+                    "uvtest" => Some(texture::debug(m)),
+                    _ => Some(texture::for_model(m, dir)?),
+                })
+            };
+            let tex = tex_for(&m, &dir)?;
+            let cmp_args = match (args.get("compare_file").and_then(|f| f.as_str()), args.get("compare_source").and_then(|s| s.as_str())) {
+                (Some(f), _) => Some(json!({ "file": f })),
+                (None, Some(s)) => Some(json!({ "source": s })),
+                _ => None,
+            };
+            let old = match cmp_args {
+                Some(a) => {
+                    let (om, odir, _) = model(root, &a).map_err(|e| anyhow::anyhow!("Vergleichsfassung: {e:#}"))?;
+                    let ot = tex_for(&om, &odir)?;
+                    Some((om, ot))
+                }
+                None => None,
             };
             let size = args.get("size").and_then(|s| s.as_u64()).unwrap_or(256).clamp(64, 1024) as u32;
             let view = args.get("view").and_then(|v| v.as_str()).unwrap_or("sheet");
-            let img = if view == "sheet" {
-                render::render_sheet(&m, &pose, size, tex.as_ref())
-            } else {
-                let v = View::parse(view).ok_or_else(|| anyhow::anyhow!("view «{view}» unbekannt"))?;
-                render::render_view(&m, &pose, v, size, None, tex.as_ref())
+            let opts = render::PreviewOpts {
+                view,
+                anim: args.get("anim").and_then(|a| a.as_str()),
+                time: args.get("time").and_then(|t| t.as_f64()).unwrap_or(0.0),
+                frames: args.get("frames").and_then(|f| f.as_u64()).unwrap_or(0) as u32,
+                extra: &extra,
+                focus: args.get("focus").and_then(|f| f.as_str()),
+                size,
             };
+            let before = old.as_ref().map(|(om, ot)| render::Shot { model: om, tex: ot.as_ref() });
+            let (img, legend) =
+                render::preview(render::Shot { model: &m, tex: tex.as_ref() }, before, &opts).map_err(anyhow::Error::msg)?;
             let png = render::encode_png(&img)?;
             let (j, s) = diags_json(&m);
-            let legend = if view == "sheet" { "Bild: oben links vorne, oben rechts von rechts (+x), unten links von oben (vorne unten), unten rechts schräg.\n" } else { "" };
+            let legend = if legend.is_empty() { String::new() } else { format!("{legend}\n") };
             Ok(ok(
                 vec![
                     json!({ "type": "image", "data": texture::to_base64(&png), "mimeType": "image/png" }),
@@ -388,10 +497,24 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_string())
             .collect();
-        assert_eq!(names, ["syntax", "check", "info", "preview", "build"]);
+        assert_eq!(names, ["syntax", "template", "check", "info", "preview", "build"]);
         // notification: no reply
         assert!(handle(&root(), &json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         assert_eq!(rpc("nope", json!({}))["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn syntax_topics_and_templates() {
+        let text = |r: Value| r["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        let all = text(rpc("tools/call", json!({"name": "syntax", "arguments": {}})));
+        assert!(all.contains("## Sprache") && all.contains("## Prüfregeln") && !all.contains("## Installation"));
+        let anim = text(rpc("tools/call", json!({"name": "syntax", "arguments": {"topic": "animationen"}})));
+        assert!(anim.starts_with("## Animationen") && !anim.contains("## Texturen"));
+        assert_eq!(rpc("tools/call", json!({"name": "syntax", "arguments": {"topic": "nope"}}))["result"]["isError"], true);
+        assert!(text(rpc("tools/call", json!({"name": "template", "arguments": {}}))).contains("quadruped"));
+        let src = text(rpc("tools/call", json!({"name": "template", "arguments": {"name": "quadruped", "model": "wolf"}})));
+        assert!(src.contains("model wolf"));
+        assert!(crate::compile(&src).is_ok());
     }
 
     #[test]
@@ -414,12 +537,34 @@ mod tests {
         assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("Zeile 1"));
     }
 
+    /// An absolute path outside the repository on this platform.
+    const OUTSIDE: &str = if cfg!(windows) { "C:/Windows/x.geo.json" } else { "/etc/x.geo.json" };
+
+    #[test]
+    fn texture_file_outside_root_is_refused() {
+        let r = rpc("tools/call", json!({"name": "preview", "arguments": {"source": "model t\ntexture 16x16 file ../../outside.png\nbone b\ncube c size 2 2 2 at 0 0 0"}}));
+        assert_eq!(r["result"]["isError"], true);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("ausserhalb"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_out_of_root_is_refused() {
+        let link = root().join("target").join("mcp_test_link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink("/etc", &link).unwrap();
+        let r = rpc("tools/call", json!({"name": "check", "arguments": {"file": "target/mcp_test_link/hostname"}}));
+        let _ = std::fs::remove_file(&link);
+        assert_eq!(r["result"]["isError"], true);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("ausserhalb"));
+    }
+
     #[test]
     fn paths_outside_root_are_refused() {
         let r = rpc("tools/call", json!({"name": "check", "arguments": {"file": "../../secret.bf"}}));
         assert_eq!(r["result"]["isError"], true);
         assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("ausserhalb"));
-        let r = rpc("tools/call", json!({"name": "build", "arguments": {"file": "examples/test_mob.bf", "out": "C:/Windows/x.geo.json"}}));
+        let r = rpc("tools/call", json!({"name": "build", "arguments": {"file": "examples/test_mob.bf", "out": OUTSIDE}}));
         assert_eq!(r["result"]["isError"], true);
     }
 

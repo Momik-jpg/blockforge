@@ -1,7 +1,7 @@
 //! Browser viewer: `web` writes one self-contained HTML file, `serve` runs a tiny local server
 //! that recompiles the `.bf` on every poll, so saved changes show up live.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 
@@ -106,6 +106,25 @@ fn qr_text(url: &str) -> Option<String> {
     Some(code.render::<Dense1x2>().dark_color(Dense1x2::Light).light_color(Dense1x2::Dark).quiet_zone(true).build())
 }
 
+/// Not embeddable in other pages (clickjacking), no MIME guessing, no outside resources: the
+/// viewer only runs its own inline code and asks this server for /model.json.
+const SECURITY_HEADERS: &str = "X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
+Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n";
+
+/// Host header of a request the viewer answers: localhost or a plain IP address (the phone
+/// uses the PC's IP). A domain name points to DNS rebinding from a foreign web page.
+fn allowed_host(h: &str) -> bool {
+    let name = if let Some(rest) = h.strip_prefix('[') {
+        match rest.split_once(']') {
+            Some((ip, _)) => ip, // [::1]:8765
+            None => return false,
+        }
+    } else {
+        h.rsplit_once(':').map_or(h, |(n, _)| n)
+    };
+    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok()
+}
+
 /// Serves the live viewer on 127.0.0.1, or with `lan` on all interfaces so a phone in the same
 /// network can open it. Only the viewer page and its model data are served. Runs until Ctrl+C.
 pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
@@ -133,17 +152,25 @@ pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
         // them would block this single-threaded loop forever.
         let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
         let mut first = String::new();
-        let mut reader = BufReader::new(&stream);
+        // a request is a few hundred bytes; cap it so nobody can fill the memory
+        let mut reader = BufReader::new((&stream).take(16 * 1024));
         if reader.read_line(&mut first).is_err() {
             continue;
         }
-        // drain headers
-        let mut line = String::new();
+        // drain headers, keep Host
+        let (mut line, mut host_ok) = (String::new(), false);
         while reader.read_line(&mut line).map(|n| n > 2).unwrap_or(false) {
+            if let Some((k, v)) = line.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("host") {
+                    host_ok = allowed_host(v.trim());
+                }
+            }
             line.clear();
         }
         let target = first.split_whitespace().nth(1).unwrap_or("/");
         let (status, ctype, body) = match target {
+            // DNS rebinding: a web page under a foreign name must not read the model
+            _ if !host_ok => ("403 Forbidden", "text/plain; charset=utf-8", "Nur über localhost oder die IP-Adresse erreichbar".to_string()),
             "/" | "/index.html" => {
                 let d = current(path);
                 let body = if d.get("error").is_some() {
@@ -158,7 +185,7 @@ pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
             _ => ("404 Not Found", "text/plain; charset=utf-8", "nicht gefunden".to_string()),
         };
         let head = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{SECURITY_HEADERS}Connection: close\r\n\r\n",
             body.len()
         );
         let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(body.as_bytes()));
@@ -169,6 +196,16 @@ pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_localhost_and_ip_hosts_are_served() {
+        for h in ["127.0.0.1:8765", "localhost:8765", "LOCALHOST", "[::1]:8765", "192.168.1.23:8765"] {
+            assert!(allowed_host(h), "{h}");
+        }
+        for h in ["evil.example:8765", "127.0.0.1.nip.io", "", "[::1"] {
+            assert!(!allowed_host(h), "{h}");
+        }
+    }
 
     #[test]
     fn page_embeds_model_and_escapes_script_end() {

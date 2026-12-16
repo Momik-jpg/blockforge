@@ -30,6 +30,11 @@ impl fmt::Display for BfError {
 
 impl std::error::Error for BfError {}
 
+/// Top-level `.bf` commands, for "did you mean" hints.
+const COMMANDS: &[&str] = &["model", "texture", "style", "bone", "cube", "mirror", "uv", "locator", "mark", "paint", "anim", "key", "swing", "sound", "event"];
+/// Cube options, for "did you mean" hints.
+const CUBE_OPTIONS: &[&str] = &["size", "at", "from", "on", "above", "below", "align", "gap", "inflate", "rotate", "pivot", "uv", "mirror", "color", "face"];
+
 pub fn err<T>(line: usize, msg: impl Into<String>) -> Result<T, BfError> {
     Err(BfError { line, msg: msg.into() })
 }
@@ -420,7 +425,7 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                             }
                             density = Some(d as u32);
                         }
-                        o => return err(no, format!("unbekannte style-Option «{o}» (noise, edge, shade, density, fur, hue)")),
+                        o => return err(no, format!("unbekannte style-Option «{o}» (noise, edge, shade, density, fur, hue).{}", crate::did_you_mean(o, ["noise", "edge", "shade", "density", "fur", "hue"]))),
                     }
                 }
                 Stmt::Style { noise, edge, shade, density, fur, hue }
@@ -437,7 +442,7 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                         "pivot" => pivot = t.vec3("pivot")?,
                         "rotate" => rotation = t.vec3("rotate")?,
                         "color" => color = Some(parse_color(t.word("Farbe")?, no)?),
-                        other => return err(no, format!("unbekannte Bone-Option «{other}»")),
+                        other => return err(no, format!("unbekannte Bone-Option «{other}» (parent, pivot, rotate, color).{}", crate::did_you_mean(other, ["parent", "pivot", "rotate", "color"]))),
                     }
                 }
                 Stmt::Bone { name: n, parent, pivot, rotation, color }
@@ -547,7 +552,7 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 }
                 Stmt::Event { time, text: rest.join(" ") }
             }
-            other => return err(no, format!("unbekannter Befehl «{other}»")),
+            other => return err(no, format!("unbekannter Befehl «{other}».{}", crate::did_you_mean(other, COMMANDS.iter().copied()))),
         };
         out.push(Line { no, stmt });
     }
@@ -630,7 +635,7 @@ fn parse_cube(t: &mut Toks) -> Result<CubeStmt, BfError> {
                 }
                 c.faces.push(FaceUv { name: n.to_string(), uv, size, rotation });
             }
-            other => return err(line, format!("unbekannte Würfel-Option «{other}»")),
+            other => return err(line, format!("unbekannte Würfel-Option «{other}».{}", crate::did_you_mean(other, CUBE_OPTIONS.iter().copied()))),
         }
     }
     c.size = size.ok_or_else(|| BfError { line, msg: "size fehlt".into() })?;

@@ -25,3 +25,11 @@ jobs:
             echo "$f: $(echo "$out" | tail -1)"
             echo "$out" | tail -1 | grep -q "^0 Fehler, 0 Warnungen" || { echo "$out"; exit 1; }
           done
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Abhängigkeiten auf bekannte Sicherheitslücken prüfen (RustSec)
+        run: cargo audit

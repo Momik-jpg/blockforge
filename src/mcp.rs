@@ -219,12 +219,46 @@ fn inside(root: &Path, p: &str) -> anyhow::Result<PathBuf> {
     let raw = Path::new(p);
     let full = normalize(&if raw.is_absolute() { raw.to_path_buf() } else { root.join(raw) });
     let lower = |x: &Path| x.to_string_lossy().to_lowercase().replace('/', "\\");
-    let (f, r) = (lower(&full), lower(root));
-    if f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\'))) {
+    let within = |f: &Path, r: &Path| {
+        let (f, r) = (lower(f), lower(r));
+        f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\')))
+    };
+    // second check on the real location, so a symlink inside the folder cannot lead out of it
+    let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if within(&full, root) && within(&real_path(&full), &real_root) {
         Ok(full)
     } else {
         anyhow::bail!("Pfad {} liegt ausserhalb des erlaubten Ordners {}", full.display(), root.display())
     }
+}
+
+/// The real location of a path with all symlinks resolved; for a file that does not exist yet,
+/// its nearest existing folder is resolved and the rest appended.
+fn real_path(p: &Path) -> PathBuf {
+    let mut existing = p.to_path_buf();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        match (existing.file_name().map(|n| n.to_os_string()), existing.parent()) {
+            (Some(n), Some(parent)) => {
+                rest.push(n);
+                existing = parent.to_path_buf();
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+    let mut out = std::fs::canonicalize(&existing).unwrap_or(existing);
+    for n in rest.iter().rev() {
+        out.push(n);
+    }
+    out
+}
+
+/// A `texture … file …` must not reach outside the folder either.
+fn texture_inside(root: &Path, m: &Model, dir: &Path) -> anyhow::Result<()> {
+    if let Some(f) = &m.look.file {
+        inside(root, &dir.join(f).to_string_lossy()).map_err(|e| anyhow::anyhow!("Textur: {e}"))?;
+    }
+    Ok(())
 }
 
 /// Model plus the folder that relative texture files are resolved against.
@@ -234,9 +268,14 @@ fn model(root: &Path, args: &Value) -> anyhow::Result<(Model, PathBuf, Option<Pa
             let p = inside(root, f)?;
             let m = crate::load(&p)?;
             let dir = p.parent().unwrap_or(root).to_path_buf();
+            texture_inside(root, &m, &dir)?;
             Ok((m, dir, Some(p)))
         }
-        (None, Some(s)) => Ok((crate::compile(s)?, root.to_path_buf(), None)),
+        (None, Some(s)) => {
+            let m = crate::compile(s)?;
+            texture_inside(root, &m, root)?;
+            Ok((m, root.to_path_buf(), None))
+        }
         (None, None) => anyhow::bail!("file oder source angeben"),
     }
 }
@@ -500,6 +539,25 @@ mod tests {
 
     /// An absolute path outside the repository on this platform.
     const OUTSIDE: &str = if cfg!(windows) { "C:/Windows/x.geo.json" } else { "/etc/x.geo.json" };
+
+    #[test]
+    fn texture_file_outside_root_is_refused() {
+        let r = rpc("tools/call", json!({"name": "preview", "arguments": {"source": "model t\ntexture 16x16 file ../../outside.png\nbone b\ncube c size 2 2 2 at 0 0 0"}}));
+        assert_eq!(r["result"]["isError"], true);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("ausserhalb"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_out_of_root_is_refused() {
+        let link = root().join("target").join("mcp_test_link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink("/etc", &link).unwrap();
+        let r = rpc("tools/call", json!({"name": "check", "arguments": {"file": "target/mcp_test_link/hostname"}}));
+        let _ = std::fs::remove_file(&link);
+        assert_eq!(r["result"]["isError"], true);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("ausserhalb"));
+    }
 
     #[test]
     fn paths_outside_root_are_refused() {

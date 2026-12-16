@@ -167,7 +167,9 @@ function cubeCorners(c, m) {
   let full = m; if (c.rotation.some(v => v)) { const center = c.from.map((v,i)=>v+c.size[i]/2); full = mul(m, around(c.pivot || center, c.rotation)); }
   const out = []; for (let i=0;i<8;i++) out.push(ap(full, [i&1?hi[0]:lo[0], i&2?hi[1]:lo[1], i&4?hi[2]:lo[2]])); return out; }
 
-let cam = { yaw: 35, pitch: 20, zoom: 1 };
+// narrow phone screens: the model fits its longest side into the width, so start closer
+const BASE_ZOOM = matchMedia("(max-width: 760px)").matches ? 1.4 : 1;
+let cam = { yaw: 35, pitch: 20, zoom: BASE_ZOOM };
 const VIEWS = { front:{yaw:0,pitch:0}, side:{yaw:90,pitch:0}, iso:{yaw:35,pitch:20} };
 // Turn the world so the camera looks along +z: yaw 0 = from the front (-z), yaw 90 = from the mob's right (+x),
 // positive pitch = from above.
@@ -309,7 +311,7 @@ canvas.onpointerdown = e => {
   canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
   if (pts.size === 2) { drag = null; pinch = {d:pinchDist(), zoom:cam.zoom}; return; }
   drag = {x:e.clientX, y:e.clientY, yaw:cam.yaw, pitch:cam.pitch};
-  if (e.pointerType === 'touch') { const now = performance.now(); if (now - lastTap < 300) Object.assign(cam, VIEWS.iso, {zoom:1}); lastTap = now; }
+  if (e.pointerType === 'touch') { const now = performance.now(); if (now - lastTap < 300) Object.assign(cam, VIEWS.iso, {zoom:BASE_ZOOM}); lastTap = now; }
 };
 canvas.onpointermove = e => {
   if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
@@ -318,7 +320,7 @@ canvas.onpointermove = e => {
 };
 canvas.onpointerup = canvas.onpointercancel = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; drag = null; };
 canvas.onwheel = e => { e.preventDefault(); zoomTo(cam.zoom * (e.deltaY < 0 ? 1.1 : 1/1.1)); };
-canvas.ondblclick = () => Object.assign(cam, VIEWS.iso, {zoom:1});
+canvas.ondblclick = () => Object.assign(cam, VIEWS.iso, {zoom:BASE_ZOOM});
 
 if (matchMedia('(pointer: coarse)').matches) $('#hint').textContent = 'Wischen = drehen · zwei Finger = zoomen · doppelt tippen = zurücksetzen';
 if (data) fillUi();

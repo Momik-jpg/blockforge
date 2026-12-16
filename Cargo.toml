@@ -13,4 +13,5 @@ anyhow = "1"
 # no "color" feature: it pulls windows-sys, which needs dlltool on the windows-gnu toolchain
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
 png = "0.18"
+qrcode = { version = "0.15.0", default-features = false }
 serde_json ={ version = "1", features = ["preserve_order"] }

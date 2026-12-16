@@ -160,6 +160,8 @@ Mit `--lan` ist die Live-Ansicht auch auf dem Handy im selben WLAN erreichbar. b
 
 Auf dem Handy: Wischen dreht, zwei Finger zoomen, doppelt tippen setzt die Ansicht zurück. Auf schmalen Bildschirmen steht die Steuerung unter dem Modell.
 
+**Sicherheit:** `serve` liefert nur die Ansicht und die Modelldaten aus, keine anderen Dateien. Anfragen unter fremden Domainnamen werden abgelehnt (Schutz vor DNS-Rebinding), die Seite lässt sich nicht in fremde Seiten einbetten und lädt nichts von aussen. Mit `--lan` kann jedes Gerät im selben WLAN das Modell ansehen, also nur in vertrauenswürdigen Netzen verwenden.
+
 `web` schreibt dasselbe als einzelne HTML-Datei, die ohne Server und ohne Internet funktioniert, aber nicht live:
 
 ```powershell
@@ -183,7 +185,7 @@ Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --an
 
 **Für KIs gemacht:** Fehler und Warnungen nennen Code, Zeile und Abhilfe. Bei vertippten Namen von Bones, Würfeln, Animationen, Befehlen oder Optionen schlägt blockforge den richtigen Namen vor («Meintest du «head»?»). Die Bildlegende von `preview` beschreibt, was wo zu sehen ist.
 
-**Sicherheit:** Der Server liest und schreibt nur innerhalb von `--root` (Standard: aktueller Ordner). Pfade ausserhalb werden abgelehnt. Er sendet nichts ins Internet.
+**Sicherheit:** Der Server liest und schreibt nur innerhalb von `--root` (Standard: aktueller Ordner). Pfade ausserhalb werden abgelehnt, auch über Symlinks und über `texture … file …` in einem Modell. Er sendet nichts ins Internet.
 
 In Claude Code einbinden (einmalig, gilt dann in allen Projekten):
 

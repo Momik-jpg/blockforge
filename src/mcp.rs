@@ -12,8 +12,8 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::model::Model;
-use crate::render::{self, BonePose, Pose, View};
-use crate::{anim, build, texture, validate};
+use crate::render::{self, BonePose, Pose};
+use crate::{build, texture, validate};
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const README: &str = include_str!("../README.md");
@@ -93,6 +93,10 @@ fn tools() -> Value {
         ("pose", json!({"type": "object", "description": "Zusätzliche Rotation pro Bone in Grad, z. B. {\"right_arm\": [90,0,0]}", "additionalProperties": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}})),
         ("texture", json!({"type": "string", "enum": ["texture", "uvtest", "flat"], "description": "texture (Standard), uvtest = Testmuster R L O U V H, flat = Farbe pro Bone"})),
         ("size", json!({"type": "integer", "minimum": 64, "maximum": 1024, "description": "Pixel pro Ansicht (Standard 256)"})),
+        ("focus", json!({"type": "string", "description": "Nahansicht: Kamera auf diesen Bone und alles, was daran hängt, z. B. head für Augen und Schnauze"})),
+        ("frames", json!({"type": "integer", "minimum": 2, "maximum": 12, "description": "Filmstreifen: so viele gleichmässig verteilte Zeitpunkte von anim in einem Bild, alle mit derselben Kamera"})),
+        ("compare_file", json!({"type": "string", "description": "Vorher-nachher: ältere Fassung als Datei, erscheint links bzw. oben"})),
+        ("compare_source", json!({"type": "string", "description": "Vorher-nachher: ältere Fassung als .bf-Text"})),
     ] {
         preview_props.insert(k.into(), v);
     }
@@ -243,46 +247,58 @@ fn call_inner(root: &Path, name: &str, args: &Value) -> anyhow::Result<Value> {
         }
         "preview" => {
             let (m, dir, _) = model(root, args)?;
-            let mut pose = Pose::new();
-            if let Some(n) = args.get("anim").and_then(|a| a.as_str()) {
-                let a = m
-                    .animations
-                    .iter()
-                    .find(|a| a.name == n)
-                    .ok_or_else(|| anyhow::anyhow!("Animation «{n}» gibt es nicht"))?;
-                pose = anim::pose_at(a, args.get("time").and_then(|t| t.as_f64()).unwrap_or(0.0));
-            }
+            let mut extra = Pose::new();
             if let Some(Value::Object(p)) = args.get("pose") {
                 for (bone, v) in p {
-                    if m.bone(bone).is_none() {
-                        anyhow::bail!("Pose für unbekannten Bone «{bone}»");
-                    }
                     let r: Vec<f64> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
                     if r.len() != 3 {
                         anyhow::bail!("Pose «{bone}»: genau drei Zahlen [x, y, z]");
                     }
-                    let e = pose.entry(bone.clone()).or_insert_with(BonePose::default);
+                    let e = extra.entry(bone.clone()).or_insert_with(BonePose::default);
                     for i in 0..3 {
                         e.rot[i] += r[i];
                     }
                 }
             }
-            let tex = match args.get("texture").and_then(|t| t.as_str()).unwrap_or("texture") {
-                "flat" => None,
-                "uvtest" => Some(texture::debug(&m)),
-                _ => Some(texture::for_model(&m, &dir)?),
+            let mode = args.get("texture").and_then(|t| t.as_str()).unwrap_or("texture");
+            let tex_for = |m: &Model, dir: &Path| -> anyhow::Result<Option<texture::Texture>> {
+                Ok(match mode {
+                    "flat" => None,
+                    "uvtest" => Some(texture::debug(m)),
+                    _ => Some(texture::for_model(m, dir)?),
+                })
+            };
+            let tex = tex_for(&m, &dir)?;
+            let cmp_args = match (args.get("compare_file").and_then(|f| f.as_str()), args.get("compare_source").and_then(|s| s.as_str())) {
+                (Some(f), _) => Some(json!({ "file": f })),
+                (None, Some(s)) => Some(json!({ "source": s })),
+                _ => None,
+            };
+            let old = match cmp_args {
+                Some(a) => {
+                    let (om, odir, _) = model(root, &a).map_err(|e| anyhow::anyhow!("Vergleichsfassung: {e:#}"))?;
+                    let ot = tex_for(&om, &odir)?;
+                    Some((om, ot))
+                }
+                None => None,
             };
             let size = args.get("size").and_then(|s| s.as_u64()).unwrap_or(256).clamp(64, 1024) as u32;
             let view = args.get("view").and_then(|v| v.as_str()).unwrap_or("sheet");
-            let img = if view == "sheet" {
-                render::render_sheet(&m, &pose, size, tex.as_ref())
-            } else {
-                let v = View::parse(view).ok_or_else(|| anyhow::anyhow!("view «{view}» unbekannt"))?;
-                render::render_view(&m, &pose, v, size, None, tex.as_ref())
+            let opts = render::PreviewOpts {
+                view,
+                anim: args.get("anim").and_then(|a| a.as_str()),
+                time: args.get("time").and_then(|t| t.as_f64()).unwrap_or(0.0),
+                frames: args.get("frames").and_then(|f| f.as_u64()).unwrap_or(0) as u32,
+                extra: &extra,
+                focus: args.get("focus").and_then(|f| f.as_str()),
+                size,
             };
+            let before = old.as_ref().map(|(om, ot)| render::Shot { model: om, tex: ot.as_ref() });
+            let (img, legend) =
+                render::preview(render::Shot { model: &m, tex: tex.as_ref() }, before, &opts).map_err(anyhow::Error::msg)?;
             let png = render::encode_png(&img)?;
             let (j, s) = diags_json(&m);
-            let legend = if view == "sheet" { "Bild: oben links vorne, oben rechts von rechts (+x), unten links von oben (vorne unten), unten rechts schräg.\n" } else { "" };
+            let legend = if legend.is_empty() { String::new() } else { format!("{legend}\n") };
             Ok(ok(
                 vec![
                     json!({ "type": "image", "data": texture::to_base64(&png), "mimeType": "image/png" }),

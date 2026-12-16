@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --quiet
+      - name: Alle Vorlagen und Beispiele ohne Fehler und Warnungen
+        shell: bash
+        run: |
+          cargo build --quiet
+          for f in templates/*.bf examples/*.bf examples/umr/*.bf; do
+            out=$(./target/debug/blockforge check "$f")
+            echo "$f: $(echo "$out" | tail -1)"
+            echo "$out" | tail -1 | grep -q "^0 Fehler, 0 Warnungen" || { echo "$out"; exit 1; }
+          done

@@ -174,11 +174,14 @@ Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --an
 
 | Werkzeug | Was es macht |
 |---|---|
-| `syntax` | Gibt diese Anleitung zurück |
+| `syntax` | Gibt die Anleitung zurück: ohne `topic` alles fürs Modellieren, mit `topic` nur ein Kapitel (`sprache`, `texturen`, `animationen`, `pruefregeln`, `befehle`, `alles`) |
+| `template` | Listet die Vorlagen oder gibt eine als `.bf`-Text zurück, auf Wunsch mit eigenem Modellnamen |
 | `check` | Prüft eine `.bf`/`.geo.json` oder direkt `.bf`-Text (`source`) |
 | `info` | Bone-Baum, Würfel, UV und Animationen als JSON |
 | `preview` | PNG-Bild mit Textur, Testmuster oder Farben, Pose oder Animationszeit, plus Prüfergebnis. Dazu `focus` (Nahansicht eines Bones), `frames` (Filmstreifen einer Animation) und `compare_file`/`compare_source` (Vorher-nachher) |
 | `build` | Schreibt `.geo.json`, `.animation.json` und die Textur, auch direkt in einen Mod-Ordner |
+
+**Für KIs gemacht:** Fehler und Warnungen nennen Code, Zeile und Abhilfe. Bei vertippten Namen von Bones, Würfeln, Animationen, Befehlen oder Optionen schlägt blockforge den richtigen Namen vor («Meintest du «head»?»). Die Bildlegende von `preview` beschreibt, was wo zu sehen ist.
 
 **Sicherheit:** Der Server liest und schreibt nur innerhalb von `--root` (Standard: aktueller Ordner). Pfade ausserhalb werden abgelehnt. Er sendet nichts ins Internet.
 
@@ -210,6 +213,7 @@ Hinweis: Solange der Server läuft, ist die `.exe` gesperrt. Vor `cargo build --
 | `gap` / `anim-gap` | Warnung | An einem Gelenk (Pivot auf der Kontaktfläche) öffnet sich in der Ruhepose oder in einer Animation eine Lücke |
 | `anim-poke` | Warnung | Eine Ecke, die in der Ruhepose im Körper versteckt ist, sticht in einer Animation mehr als 0,5 px heraus. Abhilfe: tiefer einstecken, schmaler machen, Pivot tiefer setzen oder Winkel verkleinern |
 | `coplanar` | Warnung | Zwei Würfel haben eine Fläche in derselben Ebene und gleicher Richtung: Das flackert im Spiel. Einen Würfel 0,25 px verschieben |
+| `detached` | Warnung | Ein Teil berührt in der Ruhepose keinen anderen Teil und schwebt im Spiel neben dem Körper |
 | `joint-flush` | Warnung | Ein gedrehter Kind-Bone steckt in einem gleich breiten Würfel des Eltern-Bones: Die Flächen schneiden sich und im Spiel bleibt eine feine Linie. Einen der beiden mindestens 0,5 px breiter machen |
 | `anim-ground` | Warnung | Ein Teil geht in einer Animation mehr als 1 px unter den Boden (nur bei Modellen, die auf dem Boden stehen) |
 

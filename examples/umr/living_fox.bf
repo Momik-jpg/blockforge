@@ -28,7 +28,7 @@ bone body pivot 0 11 0
 
 bone hips parent body pivot 0 11 3
   cube hips size 6 6 5 from -3 8 3
-  cube tail_collar size 4 3.5 1.5 from -2 9.5 7.5
+  cube tail_collar size 4.5 4 1.5 from -2.25 9.25 7.5
   paint hips #d4691f
   paint hips.hips bottom #f2e6d0
   paint hips.tail_collar #c45d18
@@ -85,8 +85,8 @@ bone jaw parent head pivot 0 13.5 -13
 
 bone right_ear parent head pivot 2 18 -10.5 rotate -8 0 -20
   cube base size 3.5 1.5 1.5 from 0.25 18 -11.25
-  cube mid size 2.5 1.5 1.25 from 0.75 19.5 -11.125
-  cube tip size 1.5 1 1 from 1.25 21 -11
+  cube mid size 2.5 1.75 1.25 from 0.75 19.25 -11.125
+  cube tip size 1.5 1.25 1 from 1.25 20.75 -11
   paint right_ear #d4691f
   paint right_ear.base back #2a1d16
   paint right_ear.mid back #2a1d16

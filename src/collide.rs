@@ -243,6 +243,7 @@ fn boxes(m: &Model, pose: &Pose) -> Vec<(usize, usize, Obb)> {
 pub fn check(m: &Model) -> Vec<Diag> {
     let mut d = rest_gaps(m);
     d.extend(coplanar(m));
+    d.extend(joint_flush(m));
     if m.animations.is_empty() {
         return d;
     }
@@ -464,6 +465,21 @@ swing leg rot x 40
     }
 
     #[test]
+    fn flush_joint_of_rotated_child_leaves_a_seam() {
+        let m = crate::compile("bone hips
+cube h size 6 6 5 from -3 6 0
+cube collar size 4 3 1 from -2 8 5
+bone tail parent hips pivot 0 9.5 5.5 rotate 30 0 0
+cube t size 4 3 4 from -2 8 5").unwrap();
+        assert!(joint_flush(&m).iter().any(|d| d.code == "joint-flush"), "{:#?}", joint_flush(&m));
+        let ok = crate::compile("bone hips
+cube h size 6 6 5 from -3 6 0
+cube collar size 4.5 3.5 1 from -2.25 7.75 5
+bone tail parent hips pivot 0 9.5 5.5 rotate 30 0 0
+cube t size 4 3 4 from -2 8 5").unwrap();
+        assert!(joint_flush(&ok).is_empty(), "{:#?}", joint_flush(&ok));
+    }
+    #[test]
     fn flush_side_faces_flicker() {
         let m = crate::compile("bone body
 cube c size 6 6 6 from -3 6 -3
@@ -529,6 +545,53 @@ pub fn coplanar(m: &Model) -> Vec<Diag> {
                         ),
                     });
                     break;
+                }
+            }
+        }
+    }
+    d
+}
+
+/// A child bone that is rotated against its parent, with a cube whose side faces lie in the same
+/// planes as the parent cube it plugs into (same width or height there): after the rotation the
+/// faces cut through each other and leave a thin visible seam. Checked in the bones' own space
+/// before rotation. Fix: make one of the two at least 0.5 px wider.
+pub fn joint_flush(m: &Model) -> Vec<Diag> {
+    const EPS: f64 = 0.01;
+    let mut d = Vec::new();
+    let side = ["x", "y", "z"];
+    for b in &m.bones {
+        if b.rotation.iter().all(|r| r.abs() < 1e-6) {
+            continue;
+        }
+        let Some(parent) = b.parent.as_ref().and_then(|p| m.bones.iter().find(|x| &x.name == p)) else { continue };
+        for cb in b.cubes.iter().filter(|c| c.rotation.iter().all(|r| r.abs() < 1e-6)) {
+            let (blo, bhi) = (cb.from, [cb.from[0] + cb.size[0], cb.from[1] + cb.size[1], cb.from[2] + cb.size[2]]);
+            for cp in parent.cubes.iter().filter(|c| c.rotation.iter().all(|r| r.abs() < 1e-6)) {
+                let (plo, phi) = (cp.from, [cp.from[0] + cp.size[0], cp.from[1] + cp.size[1], cp.from[2] + cp.size[2]]);
+                // the two cubes must actually overlap (the child plugs into the parent)
+                if (0..3).any(|k| bhi[k].min(phi[k]) - blo[k].max(plo[k]) <= EPS) {
+                    continue;
+                }
+                // the direction the child sticks out of the parent (its length); its end caps don't count
+                let out = |k: usize| (bhi[k] - phi[k]).max(0.0) + (plo[k] - blo[k]).max(0.0);
+                let len_axis = (0..3).max_by(|&a, &b| out(a).total_cmp(&out(b))).unwrap_or(2);
+                let flush = (0..3).filter(|&k| k != len_axis).find(|&k| {
+                    let (o1, o2) = ((k + 1) % 3, (k + 2) % 3);
+                    let same = (blo[k] - plo[k]).abs() < EPS || (bhi[k] - phi[k]).abs() < EPS;
+                    // only side planes that run along the joint, not the end caps
+                    same && bhi[o1].min(phi[o1]) - blo[o1].max(plo[o1]) > EPS && bhi[o2].min(phi[o2]) - blo[o2].max(plo[o2]) > EPS
+                });
+                if let Some(k) = flush {
+                    d.push(Diag {
+                        level: Level::Warn,
+                        line: b.line,
+                        code: "joint-flush",
+                        msg: format!(
+                            "{}.{} und {}.{} sind am Gelenk gleich breit ({}): weil {} gedreht ist, schneiden sich ihre Flächen und im Spiel bleibt eine feine Linie. Einen der beiden mindestens 0.5 px breiter machen.",
+                            b.name, cb.name, parent.name, cp.name, side[k], b.name
+                        ),
+                    });
                 }
             }
         }

@@ -251,10 +251,33 @@ fn fur_factor(fur: f64, x: i64, y: i64, d: i64) -> f64 {
     let seg = (y + off).div_euclid(len);
     let t = k as f64 / (len - 1) as f64; // 0 = root, 1 = tip
     let strand = hash(x, seg, 11) * 2.0 - 1.0;
-    // two octaves of soft clumps: big patches and smaller tufts
-    let clump = (value_noise(x, y, 4 * d, 31) * 0.6 + value_noise(x, y, d + 1, 33) * 0.4) * 2.0 - 1.0;
-    let crease = if hash(x, seg, 37) < 0.08 { -1.0 } else { 0.0 };
-    1.0 + fur * (0.07 * strand + 0.26 * (t - 0.5) + 0.24 * clump + 0.12 * crease)
+    // two octaves of soft clumps: big patches and smaller tufts. They carry the shape; the
+    // strands only add a quiet texture, otherwise the coat turns into grain at viewing distance.
+    let clump = (value_noise(x, y, 6 * d, 31) * 0.65 + value_noise(x, y, 2 * d, 33) * 0.35) * 2.0 - 1.0;
+    let crease = if hash(x, seg, 37) < 0.04 { -1.0 } else { 0.0 };
+    1.0 + fur * (0.04 * strand + 0.12 * (t - 0.5) + 0.32 * clump + 0.10 * crease)
+}
+
+/// Rounds a brightness factor to steps of `step`, so a face uses a few clean tones (like
+/// hand-made pixel art) instead of a different shade on every pixel.
+fn posterize(f: f64, step: f64) -> f64 {
+    // steps around 1.0, so an untouched colour stays exactly the colour from the .bf file
+    if step <= 0.0 { f } else { 1.0 + ((f - 1.0) / step).round() * step }
+}
+
+/// Brightness step for texture tones: finer for high-resolution textures, but never per-pixel noise.
+const TONE_STEP: f64 = 0.045;
+
+#[cfg(test)]
+mod tone_tests {
+    use super::*;
+
+    #[test]
+    fn posterize_keeps_exact_colour_and_snaps_noise() {
+        assert_eq!(posterize(1.0, TONE_STEP), 1.0);
+        assert!((posterize(1.01, TONE_STEP) - 1.0).abs() < 1e-9);
+        assert!((posterize(0.93, TONE_STEP) - 0.91).abs() < 1e-9);
+    }
 }
 
 fn shade(c: Rgb, f: f64) -> [u8; 4] {
@@ -377,7 +400,7 @@ pub fn generate(m: &Model) -> Texture {
                             1.0 - m.look.edge * 0.35
                         };
                     }
-                    t.set(x, y, if glow { shade(col, f) } else { shade_hue(col, f, m.look.hue) });
+                    t.set(x, y, if glow { shade(col, f) } else { shade_hue(col, posterize(f, TONE_STEP), m.look.hue) });
                     if glow {
                         t.set_emit(x, y);
                     }
@@ -386,20 +409,25 @@ pub fn generate(m: &Model) -> Texture {
             // details painted onto faces
             for mk in m.look.marks.iter().filter(|mk| mk.bone == b.name && mk.cube == c.name) {
                 let Some(fm) = face_map(c, mk.face) else { continue };
-                let [x0, y0, w, _] = norm_rect(fm.rect);
+                let [x0, y0, w, h] = norm_rect(fm.rect);
                 // u runs left to right as seen from outside; mirrored cubes read the rect backwards
                 let u = if c.mirror { w as f64 - mk.rect[0] - mk.rect[2] } else { mk.rect[0] };
                 let dd = d as f64;
                 let (px0, py0) = (((x0 as f64 + u) * dd).round() as i64, ((y0 as f64 + mk.rect[1]) * dd).round() as i64);
                 let (pw, ph) = ((mk.rect[2] * dd).round() as i64, (mk.rect[3] * dd).round() as i64);
-                for y in py0..py0 + ph {
-                    for x in px0..px0 + pw {
+                // a mark never leaves its face: box UV rounds sizes down, so a mark sized to the
+                // cube would otherwise spill onto the neighbouring face in the texture
+                let di = d as i64;
+                let (fx0, fy0) = (x0 as i64 * di, y0 as i64 * di);
+                let (fx1, fy1) = (fx0 + w as i64 * di, fy0 + h as i64 * di);
+                for y in py0.max(fy0)..(py0 + ph).min(fy1) {
+                    for x in px0.max(fx0)..(px0 + pw).min(fx1) {
                         let mut f = if mk.glow { 1.0 } else { 1.0 + m.look.noise * (hash(x, y, 13) * 2.0 - 1.0) * 0.3 };
                         // larger fur patches (belly, back stripe) keep the strand look; small details stay crisp
                         if !mk.glow && m.look.fur > 0.0 && pw.min(ph) >= 2 * d as i64 {
                             f *= fur_factor(m.look.fur * 0.7, x, y, d as i64);
                         }
-                        t.set(x, y, if mk.glow { shade(mk.color, f) } else { shade_hue(mk.color, f, m.look.hue) });
+                        t.set(x, y, if mk.glow { shade(mk.color, f) } else { shade_hue(mk.color, posterize(f, TONE_STEP), m.look.hue) });
                         if mk.glow {
                             t.set_emit(x, y);
                         }
@@ -633,6 +661,25 @@ mark h.s front 1 2 2 1 #00ff00 glow").unwrap();
         assert!(crate::compile("bone h
 cube s size 2 2 2 at 0 0 0
 mark h.s front 1 1 2 2 #ffffff").is_err());
+    }
+
+    #[test]
+    fn mark_sized_to_fractional_cube_stays_on_its_face() {
+        // depth 4.5 is 4 px wide in box UV; a mark over the full 4.5 must not reach the front face
+        let m = crate::compile("texture 64x64
+bone h
+cube s size 8 8 4.5 at 0 0 0 uv 0 0
+paint h #804020
+mark h.s +x 0 0 4.5 8 #00ff00 glow
+mark h.s -x 0 0 4.5 8 #00ff00 glow").unwrap();
+        let t = generate(&m);
+        let front = face_map(&m.bones[0].cubes[0], Face::NegZ).unwrap();
+        let [x0, y0, w, h] = norm_rect(front.rect);
+        for y in y0 as i64..(y0 + h) as i64 {
+            for x in x0 as i64..(x0 + w) as i64 {
+                assert_ne!(&t.get(x, y)[..3], &[0, 255, 0], "mark spilled onto the front face at {x},{y}");
+            }
+        }
     }
 
     #[test]

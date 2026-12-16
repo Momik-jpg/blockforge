@@ -6,7 +6,7 @@
 
 model living_fox
 texture 64x64
-style noise 0.04 edge 0.22 shade 0.3 density 4 fur 0.5 hue 8
+style noise 0.02 edge 0.2 shade 0.3 density 4 fur 0.5 hue 8
 
 # --- Rumpf: tiefe Brust, schlanke Taille, Hüfte -----------------------------
 bone body pivot 0 11 0
@@ -56,8 +56,14 @@ bone head parent neck pivot 0 14 -9.5
   cube muzzle size 3 2.25 4.5 from -1.5 13.25 -17
   cube nose size 1.5 1 1 from -0.75 14.75 -17.75
   paint head #d4691f
-  paint head.cheek_r +x -x bottom front back #f2e6d0   # Wangenbüschel: weiss, oben orange
-  paint head.cheek_l +x -x bottom front back #f2e6d0
+  paint head.cheek_r bottom #f2e6d0                  # Wangenbüschel: oben orange, unten weiss
+  mark head.cheek_r +x 0 1 2.5 1 #f2e6d0
+  mark head.cheek_r -x 0 1 2.5 1 #f2e6d0
+  mark head.cheek_r front 0 1 1 1 #f2e6d0
+  paint head.cheek_l bottom #f2e6d0
+  mark head.cheek_l +x 0 1 2.5 1 #f2e6d0
+  mark head.cheek_l -x 0 1 2.5 1 #f2e6d0
+  mark head.cheek_l front 0 1 1 1 #f2e6d0
   paint head.muzzle bottom #f2e6d0
   paint head.nose #141010
   # Schnauze oben orange, unten weiss, dunkler Nasenrücken und dunkler Streifen vom Auge
@@ -72,24 +78,30 @@ bone head parent neck pivot 0 14 -9.5
   mark head.skull front 4.5 3.25 1.5 1.75 #f2e6d0
   # Augen nach Pixel-Art-Regeln: Stirn darüber, kein Ring, dunkle Lidlinie oben, Pupille zur Nase,
   # Glanzpunkt bei beiden Augen auf derselben Seite, Mandelform durch abgeschnittene Ecke
-  mark head.skull front 0.75 1 1.5 0.25 #6a3418      # weiche Lidlinie
-  mark head.skull front 3.75 1 1.5 0.25 #6a3418
-  mark head.skull front 0.75 1.25 1.5 0.5 #d4ff6a glow
-  mark head.skull front 3.75 1.25 1.5 0.5 #d4ff6a glow
-  mark head.skull front 0.75 1.75 1.5 0.5 #92dc34 glow
-  mark head.skull front 3.75 1.75 1.5 0.5 #92dc34 glow
-  mark head.skull front 0.75 2 0.25 0.25 #c45d18     # Mandelform aussen unten
-  mark head.skull front 5 2 0.25 0.25 #c45d18
-  mark head.skull front 1.5 1.25 0.25 1 #0a0d08      # Schlitzpupille, leicht zur Nase
-  mark head.skull front 4.25 1.25 0.25 1 #0a0d08
-  mark head.skull front 1 1.25 0.25 0.25 #ffffff glow # Glanzpunkt
-  mark head.skull front 4 1.25 0.25 0.25 #ffffff glow
+  # linkes Auge im Bild (aussen = links, Nase = rechts), rechtes gespiegelt
+  mark head.skull front 0.75 1.25 1.75 1.25 #cdf562 glow # Iris
+  mark head.skull front 3.5 1.25 1.75 1.25 #cdf562 glow
+  mark head.skull front 0.75 2 1.75 0.5 #86c832 glow    # untere Iris satter
+  mark head.skull front 3.5 2 1.75 0.5 #86c832 glow
+  mark head.skull front 0.75 1 1.5 0.25 #4a2412          # Lidlinie, innen eine Stufe tiefer
+  mark head.skull front 3.75 1 1.5 0.25 #4a2412
+  mark head.skull front 2.25 1.25 0.25 0.25 #4a2412
+  mark head.skull front 3.5 1.25 0.25 0.25 #4a2412
+  mark head.skull front 0.75 2.25 0.5 0.25 #d4691f       # Mandelform: aussen unten abgeschnitten
+  mark head.skull front 4.75 2.25 0.5 0.25 #d4691f
+  mark head.skull front 1.75 1.25 0.25 1.25 #0a0d08      # Schlitzpupille, zur Nase versetzt
+  mark head.skull front 4 1.25 0.25 1.25 #0a0d08
+  mark head.skull front 2 1.5 0.25 0.5 #ffffff glow      # Glanzpunkt, bei beiden rechts der Pupille
+  mark head.skull front 4.25 1.5 0.5 0.25 #ffffff glow
+  mark head.skull front 4.25 1.75 0.25 0.25 #ffffff glow
+  mark head.skull front 2.25 2.5 0.25 0.5 #2a1610        # dunkle Tränenmarke am inneren Winkel
+  mark head.skull front 3.5 2.5 0.25 0.5 #2a1610
 
 bone jaw parent head pivot 0 13.5 -13
   cube jaw size 2.5 1 3.5 from -1.25 12.75 -16.5
   paint jaw #f2e6d0
 
-bone right_ear parent head pivot 2 18 -10.5 rotate -8 0 -20
+bone right_ear parent head pivot 2 18 -10.5 rotate -8 0 -12
   cube base size 3.5 1.5 1.5 from 0.25 18 -11.25
   cube mid size 2.5 1.75 1.25 from 0.75 19.25 -11.125
   cube tip size 1.5 1.25 1 from 1.25 20.75 -11
@@ -97,8 +109,8 @@ bone right_ear parent head pivot 2 18 -10.5 rotate -8 0 -20
   paint right_ear.base back #2a1d16
   paint right_ear.mid back #2a1d16
   paint right_ear.tip #1f1612
-  mark right_ear.base front 1 0 1.5 1.5 #f2e6d0
-  mark right_ear.mid front 0.5 0 1.5 1.5 #f2e6d0
+  mark right_ear.base front 1.25 0.25 1 1.25 #e6cdb4      # Innenohr schmal und warm
+  mark right_ear.mid front 0.75 0 1 1.5 #e6cdb4
 mirror right_ear -> left_ear
 
 # --- Schwanz: buschige Lunte mit Bogen nach oben, heller Unterseite, dunklem Band

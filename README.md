@@ -198,6 +198,7 @@ Hinweis: Solange der Server läuft, ist die `.exe` gesperrt. Vor `cargo build --
 | `gap` / `anim-gap` | Warnung | An einem Gelenk (Pivot auf der Kontaktfläche) öffnet sich in der Ruhepose oder in einer Animation eine Lücke |
 | `anim-poke` | Warnung | Eine Ecke, die in der Ruhepose im Körper versteckt ist, sticht in einer Animation mehr als 0,5 px heraus. Abhilfe: tiefer einstecken, schmaler machen, Pivot tiefer setzen oder Winkel verkleinern |
 | `coplanar` | Warnung | Zwei Würfel haben eine Fläche in derselben Ebene und gleicher Richtung: Das flackert im Spiel. Einen Würfel 0,25 px verschieben |
+| `joint-flush` | Warnung | Ein gedrehter Kind-Bone steckt in einem gleich breiten Würfel des Eltern-Bones: Die Flächen schneiden sich und im Spiel bleibt eine feine Linie. Einen der beiden mindestens 0,5 px breiter machen |
 | `anim-ground` | Warnung | Ein Teil geht in einer Animation mehr als 1 px unter den Boden (nur bei Modellen, die auf dem Boden stehen) |
 
 `check --json` und `info --json` geben die Ergebnisse als JSON aus.

@@ -6,7 +6,7 @@
 
 model living_fox
 texture 64x64
-style noise 0.02 edge 0.2 shade 0.3 density 4 fur 0.5 hue 8
+style noise 0.02 edge 0.08 shade 0.3 density 4 fur 0.5 hue 8
 
 # --- Rumpf: tiefe Brust, schlanke Taille, Hüfte -----------------------------
 bone body pivot 0 11 0
@@ -42,7 +42,8 @@ bone hips parent body pivot 0 11 3
 bone neck parent body pivot 0 13.5 -7.5
   cube neck size 5 4.5 4.5 from -2.5 11 -10.5
   paint neck #d4691f
-  paint neck.neck front bottom #f2e6d0             # weisse Kehle bis zur Brust
+  paint neck.neck bottom #f2e6d0
+  mark neck.neck front 1.5 0 2 4.5 #f2e6d0         # schmale weisse Kehle, läuft in die Brust
 
 bone scruff parent neck pivot 0 16 -9.5 rotate 30 0 0
   cube scruff size 4.75 2.5 7.5 from -2.375 14.5 -10
@@ -59,11 +60,9 @@ bone head parent neck pivot 0 14 -9.5
   paint head.cheek_r bottom #f2e6d0                  # Wangenbüschel: oben orange, unten weiss
   mark head.cheek_r +x 0 1 2.5 1 #f2e6d0
   mark head.cheek_r -x 0 1 2.5 1 #f2e6d0
-  mark head.cheek_r front 0 1 1 1 #f2e6d0
   paint head.cheek_l bottom #f2e6d0
   mark head.cheek_l +x 0 1 2.5 1 #f2e6d0
   mark head.cheek_l -x 0 1 2.5 1 #f2e6d0
-  mark head.cheek_l front 0 1 1 1 #f2e6d0
   paint head.muzzle bottom #f2e6d0
   paint head.nose #141010
   # Schnauze oben orange, unten weiss, dunkler Nasenrücken und dunkler Streifen vom Auge
@@ -74,8 +73,8 @@ bone head parent neck pivot 0 14 -9.5
   mark head.muzzle +x 2.5 0.75 2 0.25 #3a1a0c
   mark head.muzzle -x 0 0.75 2 0.25 #3a1a0c
   mark head.skull top 2 0 2 4.5 #a84a14             # Rückenstrich beginnt auf dem Kopf
-  mark head.skull front 0 3.25 1.5 1.75 #f2e6d0      # weisse Wangen unter den Augen
-  mark head.skull front 4.5 3.25 1.5 1.75 #f2e6d0
+  mark head.skull front 0 4 1.25 1 #f2e6d0          # kleine weisse Wangen unten
+  mark head.skull front 4.75 4 1.25 1 #f2e6d0
   # Augen nach Pixel-Art-Regeln: Stirn darüber, kein Ring, dunkle Lidlinie oben, Pupille zur Nase,
   # Glanzpunkt bei beiden Augen auf derselben Seite, Mandelform durch abgeschnittene Ecke
   # linkes Auge im Bild (aussen = links, Nase = rechts), rechtes gespiegelt

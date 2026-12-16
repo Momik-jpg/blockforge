@@ -240,8 +240,82 @@ fn boxes(m: &Model, pose: &Pose) -> Vec<(usize, usize, Obb)> {
     out
 }
 
+/// Distance (px) between two axis-aligned bounding boxes, 0 when they touch.
+fn aabb_gap(a: &Obb, b: &Obb) -> f64 {
+    let g: Vec<f64> = (0..3).map(|i| (a.lo[i] - b.hi[i]).max(b.lo[i] - a.hi[i]).max(0.0)).collect();
+    (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt()
+}
+
+/// Parts that touch nothing else in the rest pose: they float next to the body in game. Cubes
+/// that touch or overlap (with 0.3 px tolerance) form groups; every group apart from the largest
+/// is reported.
+pub fn detached(m: &Model) -> Vec<Diag> {
+    const TOUCH: f64 = 0.3;
+    let ps = boxes(m, &Pose::new());
+    let n = ps.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    let mut group: Vec<usize> = (0..n).collect();
+    fn root(g: &mut [usize], mut i: usize) -> usize {
+        while g[i] != i {
+            g[i] = g[g[i]];
+            i = g[i];
+        }
+        i
+    }
+    for i in 0..n {
+        let gi = grow(&ps[i].2, TOUCH);
+        for j in i + 1..n {
+            if penetration(&gi, &ps[j].2).is_some() {
+                let (a, b) = (root(&mut group, i), root(&mut group, j));
+                group[a] = b;
+            }
+        }
+    }
+    let roots: Vec<usize> = (0..n).map(|i| root(&mut group, i)).collect();
+    let mut sizes: Vec<(usize, usize)> = Vec::new(); // (root, cube count)
+    for r in &roots {
+        match sizes.iter_mut().find(|(x, _)| x == r) {
+            Some((_, c)) => *c += 1,
+            None => sizes.push((*r, 1)),
+        }
+    }
+    if sizes.len() < 2 {
+        return Vec::new();
+    }
+    // the largest group is the body; on a tie, the one with the first cube (usually the root bone)
+    let main = sizes.iter().max_by_key(|(r, c)| (*c, roots[0] == *r)).unwrap().0;
+    let name = |i: usize| format!("{}.{}", m.bones[ps[i].0].name, m.bones[ps[i].0].cubes[ps[i].1].name);
+    let mut d = Vec::new();
+    for (r, _) in sizes.iter().filter(|(r, _)| *r != main) {
+        let members: Vec<usize> = (0..n).filter(|i| roots[*i] == *r).collect();
+        let gap = members
+            .iter()
+            .flat_map(|&i| (0..n).filter(|j| roots[*j] == main).map(move |j| (i, j)))
+            .map(|(i, j)| aabb_gap(&ps[i].2, &ps[j].2))
+            .fold(f64::MAX, f64::min);
+        let mut names: Vec<String> = members.iter().take(3).map(|&i| name(i)).collect();
+        if members.len() > 3 {
+            names.push(format!("und {} weitere", members.len() - 3));
+        }
+        d.push(Diag {
+            level: Level::Warn,
+            line: m.bones[ps[members[0]].0].line,
+            code: "detached",
+            msg: format!(
+                "{} berührt den Rest des Modells nicht (Abstand etwa {:.1} px): im Spiel schwebt das Teil. Würfel verschieben, bis er 1 px in einen Nachbarn ragt, oder vergrössern.",
+                names.join(", "),
+                if gap == f64::MAX { 0.0 } else { gap }
+            ),
+        });
+    }
+    d
+}
+
 pub fn check(m: &Model) -> Vec<Diag> {
     let mut d = rest_gaps(m);
+    d.extend(detached(m));
     d.extend(coplanar(m));
     d.extend(joint_flush(m));
     if m.animations.is_empty() {
@@ -498,6 +572,17 @@ cube u size 2 6 2 from 0.75 2 -1").unwrap();
         let m = crate::compile(include_str!("../examples/test_mob.bf")).unwrap();
         let d = check(&m);
         assert!(d.is_empty(), "{d:#?}");
+    }
+
+    #[test]
+    fn floating_part_is_reported() {
+        let src = "model t\nbone body pivot 0 0 0\ncube a size 4 4 4 at 0 0 0\nbone tail parent body pivot 0 2 2\ncube b size 2 2 4 from -1 1 4\n";
+        let d = detached(&crate::compile(src).unwrap());
+        assert_eq!(d.len(), 1, "{d:#?}");
+        assert!(d[0].msg.starts_with("tail.b") && d[0].msg.contains("2.0 px"), "{}", d[0].msg);
+        // touching (or 0.2 px apart) is fine
+        let ok = src.replace("from -1 1 4", "from -1 1 2.2");
+        assert!(detached(&crate::compile(&ok).unwrap()).is_empty());
     }
 }
 

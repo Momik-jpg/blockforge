@@ -26,10 +26,10 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
             }
             Stmt::Mark { bone, cube, face, rect, color, glow } => {
                 let Some(b) = m.bone(bone) else {
-                    return err(l.no, format!("Bone «{bone}» gibt es (noch) nicht"));
+                    return err(l.no, format!("Bone «{bone}» gibt es (noch) nicht.{}", crate::did_you_mean(bone, m.bones.iter().map(|b| b.name.as_str()))));
                 };
                 let Some(c) = b.cubes.iter().find(|c| &c.name == cube) else {
-                    return err(l.no, format!("Würfel «{cube}» gibt es in Bone «{bone}» nicht"));
+                    return err(l.no, format!("Würfel «{cube}» gibt es in Bone «{bone}» nicht.{}", crate::did_you_mean(cube, b.cubes.iter().map(|c| c.name.as_str()))));
                 };
                 // face size as seen from outside: width along u, height along v
                 let (fw, fh) = match face {
@@ -71,11 +71,11 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
             }
             Stmt::Paint { bone, cube, faces, color, glow } => {
                 let Some(b) = m.bone(bone) else {
-                    return err(l.no, format!("Bone «{bone}» zum Bemalen gibt es (noch) nicht"));
+                    return err(l.no, format!("Bone «{bone}» zum Bemalen gibt es (noch) nicht.{}", crate::did_you_mean(bone, m.bones.iter().map(|b| b.name.as_str()))));
                 };
                 let cubes: Vec<String> = match cube {
                     Some(c) if b.cubes.iter().any(|x| &x.name == c) => vec![c.clone()],
-                    Some(c) => return err(l.no, format!("Würfel «{c}» gibt es in Bone «{bone}» nicht")),
+                    Some(c) => return err(l.no, format!("Würfel «{c}» gibt es in Bone «{bone}» nicht.{}", crate::did_you_mean(c, b.cubes.iter().map(|x| x.name.as_str())))),
                     None => b.cubes.iter().map(|x| x.name.clone()).collect(),
                 };
                 for c in cubes {
@@ -175,7 +175,7 @@ pub fn build(lines: &[Line]) -> Result<Model, BfError> {
             }
             Stmt::Mirror { src, dst } => {
                 let Some(s) = m.bone(src).cloned() else {
-                    return err(l.no, format!("Bone «{src}» zum Spiegeln gibt es nicht"));
+                    return err(l.no, format!("Bone «{src}» zum Spiegeln gibt es nicht.{}", crate::did_you_mean(src, m.bones.iter().map(|b| b.name.as_str()))));
                 };
                 if m.bone(dst).is_some() {
                     return err(l.no, format!("Bone «{dst}» gibt es schon"));
@@ -369,11 +369,11 @@ fn mirror_rot(r: Vec3) -> Vec3 {
 fn find_cube<'a>(m: &'a Model, r: &CubeRef) -> Result<&'a Cube, String> {
     match &r.bone {
         Some(b) => {
-            let bone = m.bone(b).ok_or(format!("Bone «{b}» im Bezug gibt es (noch) nicht"))?;
+            let bone = m.bone(b).ok_or_else(|| format!("Bone «{b}» im Bezug gibt es (noch) nicht.{}", crate::did_you_mean(b, m.bones.iter().map(|x| x.name.as_str()))))?;
             bone.cubes
                 .iter()
                 .find(|c| c.name == r.cube)
-                .ok_or(format!("Würfel «{}» gibt es in Bone «{b}» nicht", r.cube))
+                .ok_or_else(|| format!("Würfel «{}» gibt es in Bone «{b}» nicht.{}", r.cube, crate::did_you_mean(&r.cube, bone.cubes.iter().map(|c| c.name.as_str()))))
         }
         None => {
             let hits: Vec<&Cube> = m
@@ -383,7 +383,7 @@ fn find_cube<'a>(m: &'a Model, r: &CubeRef) -> Result<&'a Cube, String> {
                 .filter(|c| c.name == r.cube)
                 .collect();
             match hits.len() {
-                0 => Err(format!("Würfel «{}» gibt es (noch) nicht", r.cube)),
+                0 => Err(format!("Würfel «{}» gibt es (noch) nicht.{}", r.cube, crate::did_you_mean(&r.cube, m.bones.iter().flat_map(|b| b.cubes.iter()).map(|c| c.name.as_str())))),
                 1 => Ok(hits[0]),
                 _ => Err(format!("Würfel «{}» ist mehrdeutig, schreib bone.würfel", r.cube)),
             }

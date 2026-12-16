@@ -21,6 +21,41 @@ pub mod web;
 
 use model::Model;
 
+/// " Meintest du «x»?" for the closest candidate within a few typos, else "".
+/// Helps people and AI assistants fix a misspelt bone, cube or command name at once.
+pub fn did_you_mean<'a>(word: &str, candidates: impl IntoIterator<Item = &'a str>) -> String {
+    fn dist(a: &str, b: &str) -> usize {
+        let (a, b): (Vec<char>, Vec<char>) = (a.to_lowercase().chars().collect(), b.to_lowercase().chars().collect());
+        // edit distance where swapping two neighbouring letters counts as one typo
+        let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+        for (i, row) in d.iter_mut().enumerate() {
+            row[0] = i;
+        }
+        for j in 0..=b.len() {
+            d[0][j] = j;
+        }
+        for i in 1..=a.len() {
+            for j in 1..=b.len() {
+                let cost = usize::from(a[i - 1] != b[j - 1]);
+                d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        d[a.len()][b.len()]
+    }
+    let limit = (word.chars().count() / 3).max(1);
+    candidates
+        .into_iter()
+        .filter(|c| *c != word)
+        .map(|c| (dist(word, c), c))
+        .filter(|(d, _)| *d <= limit)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| format!(" Meintest du «{c}»?"))
+        .unwrap_or_default()
+}
+
 /// `.bf` source -> finished model with UVs assigned.
 pub fn compile(src: &str) -> anyhow::Result<Model> {
     let lines = parse::parse(src)?;
@@ -38,5 +73,15 @@ pub fn load(path: &std::path::Path) -> anyhow::Result<Model> {
         export::geo::from_json(&v).map_err(anyhow::Error::msg)
     } else {
         compile(&text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn did_you_mean_finds_typos() {
+        assert_eq!(super::did_you_mean("haed", ["head", "body"]), " Meintest du «head»?");
+        assert_eq!(super::did_you_mean("abvoe", ["above", "below"]), " Meintest du «above»?");
+        assert_eq!(super::did_you_mean("tail", ["head", "body"]), "");
     }
 }

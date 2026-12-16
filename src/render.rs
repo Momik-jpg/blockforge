@@ -554,11 +554,11 @@ pub fn preview(now: Shot, before: Option<Shot>, o: &PreviewOpts) -> Result<(Imag
     };
     for name in o.extra.keys() {
         if now.model.bone(name).is_none() {
-            return Err(format!("Pose für unbekannten Bone «{name}»"));
+            return Err(format!("Pose für unbekannten Bone «{name}».{}", crate::did_you_mean(name, now.model.bones.iter().map(|b| b.name.as_str()))));
         }
     }
     if let Some(f) = o.focus.filter(|f| now.model.bone(f).is_none()) {
-        return Err(format!("Bone «{f}» gibt es nicht"));
+        return Err(format!("Bone «{f}» gibt es nicht.{}", crate::did_you_mean(f, now.model.bones.iter().map(|b| b.name.as_str()))));
     }
     if o.frames > 0 && o.anim.is_none() {
         return Err("Für mehrere Bilder (frames) eine Animation angeben (anim)".into());
@@ -566,7 +566,7 @@ pub fn preview(now: Shot, before: Option<Shot>, o: &PreviewOpts) -> Result<(Imag
     let frames = if o.frames > 0 { o.frames.clamp(2, 12) } else { 0 };
 
     // moments to show
-    let first = o.anim.map(|n| now.model.animations.iter().find(|a| a.name == n).ok_or_else(|| format!("Animation «{n}» gibt es nicht")));
+    let first = o.anim.map(|n| now.model.animations.iter().find(|a| a.name == n).ok_or_else(|| format!("Animation «{n}» gibt es nicht.{}", crate::did_you_mean(n, now.model.animations.iter().map(|a| a.name.as_str())))));
     let first = first.transpose()?;
     let times: Vec<f64> = match (first, frames) {
         (Some(a), n) if n > 0 => {

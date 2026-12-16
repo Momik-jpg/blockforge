@@ -90,11 +90,28 @@ fn current(path: &Path) -> Value {
     load().unwrap_or_else(|e| json!({ "error": format!("{e:#}") }))
 }
 
-/// Serves the live viewer on 127.0.0.1 only. Runs until the process is stopped (Ctrl+C).
-pub fn serve(path: &Path, port: u16) -> anyhow::Result<()> {
-    let listener = TcpListener::bind(("127.0.0.1", port))
+/// The address other devices in the local network reach this PC on. Connecting a UDP socket
+/// sends nothing; it only asks the OS which interface it would route through.
+fn lan_ip() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+    s.connect(("192.168.0.1", 9)).ok()?;
+    s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+}
+
+/// Serves the live viewer on 127.0.0.1, or with `lan` on all interfaces so a phone in the same
+/// network can open it. Only the viewer page and its model data are served. Runs until Ctrl+C.
+pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
+    let host = if lan { "0.0.0.0" } else { "127.0.0.1" };
+    let listener = TcpListener::bind((host, port))
         .map_err(|e| anyhow::anyhow!("Port {port} ist belegt oder gesperrt ({e}). Anderen Port mit --port wählen."))?;
     println!("Live-Ansicht: http://127.0.0.1:{port}/");
+    if lan {
+        match lan_ip() {
+            Some(ip) => println!("Auf dem Handy (selbes WLAN): http://{ip}:{port}/"),
+            None => println!("Auf dem Handy: http://<IP dieses PCs>:{port}/ (IP mit ipconfig nachsehen)"),
+        }
+        println!("Fragt Windows nach der Firewall, \"Private Netzwerke\" erlauben.");
+    }
     println!("Datei: {} – speichern genügt, der Browser aktualisiert sich. Beenden mit Ctrl+C.", path.display());
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };

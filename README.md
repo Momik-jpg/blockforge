@@ -37,6 +37,10 @@ cargo build --release
 - `render` erzeugt ein PNG-Vorschaubild ohne Blockbench (`<modell>_preview.png`, mit Textur). Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front|side|top|iso` gibt es eine einzelne Ansicht.
   - `--pose bone=x,y,z` dreht einen Bone zusätzlich, wie eine Animation (Grad, Blockbench-Werte). Beispiel: `--pose right_arm=90,0,0` hebt den Arm nach vorne, `-90` nach hinten.
   - `--flat` zeigt jeden Bone in einer eigenen Farbe statt der Textur.
+  - `--focus head` ist eine Nahansicht: Die Kamera rahmt diesen Bone und alles, was daran hängt. So sind Augen, Schnauze oder Pfoten gross genug zum Beurteilen.
+  - `--anim walk --frames 6` ist ein Filmstreifen: 6 gleichmässig verteilte Zeitpunkte der Animation in einem Bild, alle mit derselben Kamera. Ohne `--view` von der Seite.
+  - `--compare alt.bf` zeigt eine ältere Fassung links (einzelne Ansicht) bzw. oben (Blatt, Filmstreifen) neben der aktuellen, mit derselben Kamera. Beide Fassungen werden mit dem aktuellen Texturgenerator gemalt.
+  - Die drei lassen sich kombinieren, z. B. `render fuchs.bf --compare fuchs_alt.bf --focus head`.
 
 ## Schnellstart
 
@@ -173,7 +177,7 @@ Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --an
 | `syntax` | Gibt diese Anleitung zurück |
 | `check` | Prüft eine `.bf`/`.geo.json` oder direkt `.bf`-Text (`source`) |
 | `info` | Bone-Baum, Würfel, UV und Animationen als JSON |
-| `preview` | PNG-Bild mit Textur, Testmuster oder Farben, Pose oder Animationszeit, plus Prüfergebnis |
+| `preview` | PNG-Bild mit Textur, Testmuster oder Farben, Pose oder Animationszeit, plus Prüfergebnis. Dazu `focus` (Nahansicht eines Bones), `frames` (Filmstreifen einer Animation) und `compare_file`/`compare_source` (Vorher-nachher) |
 | `build` | Schreibt `.geo.json`, `.animation.json` und die Textur, auch direkt in einen Mod-Ordner |
 
 **Sicherheit:** Der Server liest und schreibt nur innerhalb von `--root` (Standard: aktueller Ordner). Pfade ausserhalb werden abgelehnt. Er sendet nichts ins Internet.

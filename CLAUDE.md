@@ -11,6 +11,7 @@ Rust-CLI, die GeckoLib-Modelle (Minecraft) aus `.bf`-Textdateien baut. Lizenz: P
 - Die release-exe ist gesperrt, solange der blockforge-MCP-Server läuft; für Releases `cargo build --release --target-dir target\dist`
 - Modell prüfen: `blockforge check <datei>.bf --profile umr` (Ziel: 0 Fehler, 0 Warnungen)
 - Ansehen: `blockforge render <datei>.bf --view front|side|top|iso [--anim <name> --time <s>]`, live: `blockforge serve <datei>.bf --port 8766`
+- Gezielt ansehen: `--focus <bone>` (Nahansicht, z. B. Gesicht), `--anim <name> --frames 6` (Filmstreifen), `--compare <alt>.bf` (vorher/nachher mit derselben Kamera)
 
 ## Koordinaten
 

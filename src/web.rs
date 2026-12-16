@@ -98,6 +98,14 @@ fn lan_ip() -> Option<std::net::IpAddr> {
     s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
 }
 
+/// The URL as a QR code drawn with half-block characters (two modules per text row), light on
+/// dark so it scans in a dark terminal.
+fn qr_text(url: &str) -> Option<String> {
+    use qrcode::render::unicode::Dense1x2;
+    let code = qrcode::QrCode::new(url.as_bytes()).ok()?;
+    Some(code.render::<Dense1x2>().dark_color(Dense1x2::Light).light_color(Dense1x2::Dark).quiet_zone(true).build())
+}
+
 /// Serves the live viewer on 127.0.0.1, or with `lan` on all interfaces so a phone in the same
 /// network can open it. Only the viewer page and its model data are served. Runs until Ctrl+C.
 pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
@@ -107,7 +115,13 @@ pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
     println!("Live-Ansicht: http://127.0.0.1:{port}/");
     if lan {
         match lan_ip() {
-            Some(ip) => println!("Auf dem Handy (selbes WLAN): http://{ip}:{port}/"),
+            Some(ip) => {
+                let url = format!("http://{ip}:{port}/");
+                println!("Auf dem Handy (selbes WLAN): {url}");
+                if let Some(qr) = qr_text(&url) {
+                    println!("Oder mit der Handy-Kamera scannen:\n{qr}");
+                }
+            }
             None => println!("Auf dem Handy: http://<IP dieses PCs>:{port}/ (IP mit ipconfig nachsehen)"),
         }
         println!("Fragt Windows nach der Firewall, \"Private Netzwerke\" erlauben.");
@@ -115,6 +129,9 @@ pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
     println!("Datei: {} – speichern genügt, der Browser aktualisiert sich. Beenden mit Ctrl+C.", path.display());
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
+        // Browsers (especially on phones) open idle pre-connections; without a timeout one of
+        // them would block this single-threaded loop forever.
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
         let mut first = String::new();
         let mut reader = BufReader::new(&stream);
         if reader.read_line(&mut first).is_err() {
@@ -162,6 +179,16 @@ mod tests {
         assert!(html.contains("const LIVE = false"));
         // the event text is not in the viewer data, but nothing may break the script block
         assert_eq!(html.matches("</script>").count(), 1);
+    }
+
+    #[test]
+    fn qr_code_for_phone_url_is_square_block_art() {
+        let qr = qr_text("http://192.168.1.23:8765/").unwrap();
+        let lines: Vec<&str> = qr.lines().collect();
+        assert!(lines.len() > 10);
+        let w = lines[0].chars().count();
+        assert!(lines.iter().all(|l| l.chars().count() == w));
+        assert!(qr.contains('█') || qr.contains('▀') || qr.contains('▄'));
     }
 
     #[test]

@@ -65,7 +65,7 @@ pub fn check(m: &Model) -> Vec<Diag> {
             if p == &b.name {
                 push(Level::Error, b.line, "parent", format!("Bone «{}» ist sein eigener Parent", b.name));
             } else if m.bone(p).is_none() {
-                push(Level::Error, b.line, "parent", format!("Parent «{p}» von Bone «{}» gibt es nicht", b.name));
+                push(Level::Error, b.line, "parent", format!("Parent «{p}» von Bone «{}» gibt es nicht.{}", b.name, crate::did_you_mean(p, m.bones.iter().map(|x| x.name.as_str()))));
             } else if m.ancestors(&b.name).len() >= m.bones.len() || cyclic(m, &b.name) {
                 push(Level::Error, b.line, "parent", format!("Bone «{}» liegt in einem Parent-Zyklus", b.name));
             }
@@ -245,7 +245,7 @@ pub fn check(m: &Model) -> Vec<Diag> {
                     Level::Error,
                     line,
                     "anim-bone",
-                    format!("Animation «{}»: Bone «{}» gibt es im Modell nicht", a.name, tr.bone),
+                    format!("Animation «{}»: Bone «{}» gibt es im Modell nicht.{}", a.name, tr.bone, crate::did_you_mean(&tr.bone, m.bones.iter().map(|x| x.name.as_str()))),
                 );
             }
             if tr.channel == crate::model::Channel::Scale

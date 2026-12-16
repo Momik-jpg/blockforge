@@ -353,10 +353,46 @@ fn each_pixel(rect: [f64; 4], d: u32, mut f: impl FnMut(i64, i64, f64, f64, bool
     }
 }
 
+/// Where on the model a texel sits: (across, along, height) in model pixels, for a point at
+/// fraction (li, lj) of a face as seen from outside (li left→right, lj top→bottom).
+/// Side faces: across = the horizontal world axis of that face, along = height (downwards = larger
+/// texel row). Top/bottom: across = x, along = z, so back fur flows towards the tail.
+/// Bone rotations are ignored; for fur and light this is close enough.
+fn face_world(c: &Cube, face: Face, li: f64, lj: f64) -> (f64, f64, f64) {
+    let ([x, y, z], [sx, sy, sz]) = (c.from, c.size);
+    let h = y + sy * (1.0 - lj);
+    match face {
+        // seen from outside, "right" on +x points to -z, on -x to +z, on the front to -x, on the back to +x
+        Face::PosX => (z + sz * (1.0 - li), h, h),
+        Face::NegX => (z + sz * li, h, h),
+        Face::NegZ => (x + sx * (1.0 - li), h, h),
+        Face::PosZ => (x + sx * li, h, h),
+        Face::PosY => (x + sx * li, z + sz * lj, y + sy),
+        Face::NegY => (x + sx * li, z + sz * lj, y),
+    }
+}
+
+/// Texel grid position for fur and noise, taken from the model instead of the texture sheet, so
+/// the coat runs on across neighbouring parts instead of starting fresh on every cube.
+fn fur_cell(face: Face, across: f64, along: f64, d: i64) -> (i64, i64) {
+    let df = d as f64;
+    match face {
+        // strands hang down: texel rows grow downwards, world height grows upwards
+        Face::PosY | Face::NegY => ((across * df).floor() as i64 + 100_000, (along * df).floor() as i64),
+        _ => ((across * df).floor() as i64, (-along * df).floor() as i64),
+    }
+}
+
 /// Paints the box-UV texture from the colours in the model.
 pub fn generate(m: &Model) -> Texture {
     let d = density(m);
     let mut t = Texture::new(m.tex_w * d, m.tex_h * d);
+    // height range of the whole model: light falls off from top to bottom across all parts
+    // together, so stacked parts continue each other instead of each having its own gradient
+    let (ymin, ymax) = m.bones.iter().flat_map(|b| &b.cubes).fold((f64::MAX, f64::MIN), |(lo, hi), c| {
+        (lo.min(c.from[1]), hi.max(c.from[1] + c.size[1]))
+    });
+    let yspan = (ymax - ymin).max(1.0);
     // Mirrored cubes share the box UV of their source. The first cube that owns a UV spot paints
     // it; later cubes with the same spot and size (the mirror copies) must not paint over it.
     let mut painted: Vec<([u64; 2], [u64; 3])> = Vec::new();
@@ -382,13 +418,21 @@ pub fn generate(m: &Model) -> Texture {
                 };
                 let side = !matches!(face, Face::PosY | Face::NegY);
                 let dd = d as i64;
+                let [rx0, ry0, rw, rh] = norm_rect(fm.rect);
+                let (fpx0, fpy0, fpw, fph) = (rx0 * dd, ry0 * dd, (rw * dd).max(1), (rh * dd).max(1));
                 each_pixel(fm.rect, d, |x, y, _tu, tv, border| {
-                    let mut f = base * (1.0 + m.look.noise * (hash(x, y, 7) * 2.0 - 1.0) * 0.5);
+                    let li = ((x - fpx0) as f64 + 0.5) / fpw as f64;
+                    let lj = ((y - fpy0) as f64 + 0.5) / fph as f64;
+                    let (across, along, height) = face_world(c, face, li, lj);
+                    let (wx, wy) = fur_cell(face, across, along, dd);
+                    let mut f = base * (1.0 + m.look.noise * (hash(wx, wy, 7) * 2.0 - 1.0) * 0.5);
                     if m.look.fur > 0.0 && !glow {
-                        f *= fur_factor(m.look.fur, x, y, dd);
+                        f *= fur_factor(m.look.fur, wx, wy, dd);
                     }
                     if side && !glow {
-                        f *= 1.0 + m.look.shade * (0.5 - tv);
+                        // mostly one gradient over the whole animal, plus a little form shading per part
+                        let hn = (height - ymin) / yspan;
+                        f *= 1.0 + m.look.shade * (0.9 * (hn - 0.5) + 0.25 * (0.5 - tv));
                     }
                     if border && !glow {
                         // side faces: the top rim catches light, the bottom rim sits in shadow
@@ -420,12 +464,23 @@ pub fn generate(m: &Model) -> Texture {
                 let di = d as i64;
                 let (fx0, fy0) = (x0 as i64 * di, y0 as i64 * di);
                 let (fx1, fy1) = (fx0 + w as i64 * di, fy0 + h as i64 * di);
+                let side = !matches!(mk.face, Face::PosY | Face::NegY);
+                let (fw, fh) = ((fx1 - fx0).max(1), (fy1 - fy0).max(1));
                 for y in py0.max(fy0)..(py0 + ph).min(fy1) {
                     for x in px0.max(fx0)..(px0 + pw).min(fx1) {
-                        let mut f = if mk.glow { 1.0 } else { 1.0 + m.look.noise * (hash(x, y, 13) * 2.0 - 1.0) * 0.3 };
-                        // larger fur patches (belly, back stripe) keep the strand look; small details stay crisp
+                        let li = ((x - fx0) as f64 + 0.5) / fw as f64;
+                        let lj = ((y - fy0) as f64 + 0.5) / fh as f64;
+                        let (across, along, height) = face_world(c, mk.face, li, lj);
+                        let (wx, wy) = fur_cell(mk.face, across, along, di);
+                        let mut f = if mk.glow { 1.0 } else { 1.0 + m.look.noise * (hash(wx, wy, 13) * 2.0 - 1.0) * 0.3 };
+                        // larger fur patches (belly, back stripe) keep the strand look and the light of
+                        // the coat around them, so they blend in; small details stay crisp
                         if !mk.glow && m.look.fur > 0.0 && pw.min(ph) >= 2 * d as i64 {
-                            f *= fur_factor(m.look.fur * 0.7, x, y, d as i64);
+                            f *= fur_factor(m.look.fur * 0.7, wx, wy, di);
+                            if side {
+                                let hn = (height - ymin) / yspan;
+                                f *= 1.0 + m.look.shade * (0.9 * (hn - 0.5) + 0.25 * (0.5 - lj));
+                            }
                         }
                         t.set(x, y, if mk.glow { shade(mk.color, f) } else { shade_hue(mk.color, posterize(f, TONE_STEP), m.look.hue) });
                         if mk.glow {

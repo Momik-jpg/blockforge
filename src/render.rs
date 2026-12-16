@@ -238,11 +238,30 @@ struct Tri {
 /// `None` fits the model into the image. With `tex`, faces show the texture (transparent texels
 /// are holes, like cutout in Minecraft); without, every bone gets a flat colour.
 pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<f64>, tex: Option<&Texture>) -> Image {
-    let mats = bone_matrices(m, pose);
+    render_view_at(m, pose, view, size, scale, None, tex)
+}
+
+/// Screen axes (right, up, forward) of a view.
+fn camera(view: View) -> (Vec3, Vec3, Vec3) {
     let (f, up_hint) = view.axes();
     let f = norm(f);
     let r = norm(cross(f, up_hint));
-    let u = cross(r, f);
+    (r, cross(r, f), f)
+}
+
+/// Like `render_view`, but `center` (in screen units of the view) pins the image centre, so
+/// several images can share one camera: animation frames, before/after, close-ups.
+pub fn render_view_at(
+    m: &Model,
+    pose: &Pose,
+    view: View,
+    size: u32,
+    scale: Option<f64>,
+    center: Option<[f64; 2]>,
+    tex: Option<&Texture>,
+) -> Image {
+    let mats = bone_matrices(m, pose);
+    let (r, u, f) = camera(view);
     let light = norm([0.35, 1.0, -0.6]);
 
     let mut tris = Vec::new();
@@ -307,8 +326,7 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
         let span = (max[0] - min[0]).max(max[1] - min[1]).max(1e-6);
         (size as f64 - 2.0 * margin) / span
     });
-    let cx = (min[0] + max[0]) / 2.0;
-    let cy = (min[1] + max[1]) / 2.0;
+    let [cx, cy] = center.unwrap_or([(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0]);
     let to_px = |p: Vec3| -> Vec3 {
         [
             size as f64 / 2.0 + (p[0] - cx) * scale,
@@ -396,59 +414,234 @@ pub fn render_view(m: &Model, pose: &Pose, view: View, size: u32, scale: Option<
 
 /// 2x2 sheet: front | side / top | iso. All views use the same scale so sizes are comparable.
 pub fn render_sheet(m: &Model, pose: &Pose, tile: u32, tex: Option<&Texture>) -> Image {
-    let views = [View::Front, View::Side, View::Top, View::Iso];
-    // common scale: the smallest "fit" scale of all views
-    let scale = views
+    let cells: Vec<Cell> = SHEET.iter().map(|v| Cell { model: m, pose: pose.clone(), view: *v, tex }).collect();
+    render_grid(&cells, 2, tile, None).expect("no focus, cannot fail")
+}
+
+const SHEET: [View; 4] = [View::Front, View::Side, View::Top, View::Iso];
+
+/// Projected 2D bounds (min, max) of the model in a view; with `only`, just those bones.
+fn view_bounds(m: &Model, pose: &Pose, view: View, only: Option<&[bool]>) -> Option<([f64; 2], [f64; 2])> {
+    let mats = bone_matrices(m, pose);
+    let (r, u, _) = camera(view);
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    let mut any = false;
+    for (bi, b) in m.bones.iter().enumerate() {
+        if only.is_some_and(|o| !o[bi]) {
+            continue;
+        }
+        for ci in 0..b.cubes.len() {
+            for p in cube_corners(m, &mats, bi, ci) {
+                let s = [dot(p, r), dot(p, u)];
+                min = [min[0].min(s[0]), min[1].min(s[1])];
+                max = [max[0].max(s[0]), max[1].max(s[1])];
+                any = true;
+            }
+        }
+    }
+    any.then_some((min, max))
+}
+
+/// The bone and everything attached below it, as a mask over `m.bones`.
+pub fn focus_mask(m: &Model, bone: &str) -> Option<Vec<bool>> {
+    m.bone(bone)?;
+    Some(m.bones.iter().map(|b| b.name == bone || m.ancestors(&b.name).iter().any(|a| a == bone)).collect())
+}
+
+/// One picture in a grid: a model in a pose, seen from one side.
+pub struct Cell<'a> {
+    pub model: &'a Model,
+    pub pose: Pose,
+    pub view: View,
+    pub tex: Option<&'a Texture>,
+}
+
+/// Renders cells row by row, `cols` per row. All cells share one scale, and cells with the same
+/// view share one centre, so sizes and motion can be compared directly. With `focus`, the camera
+/// frames that bone and its children (other parts are still drawn, but may be cut off).
+pub fn render_grid(cells: &[Cell], cols: u32, tile: u32, focus: Option<&str>) -> Result<Image, String> {
+    let mut bounds: Vec<(View, [f64; 2], [f64; 2])> = Vec::new();
+    for c in cells {
+        let mask = match focus {
+            Some(b) => match focus_mask(c.model, b) {
+                Some(mk) => Some(mk),
+                None => continue, // e.g. an older version without that bone
+            },
+            None => None,
+        };
+        if let Some((lo, hi)) = view_bounds(c.model, &c.pose, c.view, mask.as_deref()) {
+            match bounds.iter_mut().find(|(v, ..)| *v == c.view) {
+                Some((_, a, b)) => {
+                    *a = [a[0].min(lo[0]), a[1].min(lo[1])];
+                    *b = [b[0].max(hi[0]), b[1].max(hi[1])];
+                }
+                None => bounds.push((c.view, lo, hi)),
+            }
+        }
+    }
+    if let (Some(b), true) = (focus, bounds.is_empty()) {
+        return Err(format!("Bone «{b}» gibt es nicht (oder er hat keine Würfel)"));
+    }
+    // a close-up gets a little more room around it than the whole model
+    let fill = if focus.is_some() { 0.76 } else { 0.84 };
+    let scale = bounds
         .iter()
-        .map(|v| fit_scale(m, pose, *v, tile))
+        .map(|(_, lo, hi)| (tile as f64 * fill) / (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1e-6))
         .fold(f64::MAX, f64::min);
-    let size = tile * 2;
-    let mut out = Image {
-        w: size,
-        h: size,
-        rgb: vec![0; (size * size * 3) as usize],
-        bone: vec![0; (size * size) as usize],
-    };
-    for (k, v) in views.iter().enumerate() {
-        let img = render_view(m, pose, *v, tile, Some(scale), tex);
-        let (ox, oy) = ((k as u32 % 2) * tile, (k as u32 / 2) * tile);
+    let scale = if scale == f64::MAX { None } else { Some(scale) };
+
+    let cols = cols.max(1);
+    let rows = (cells.len() as u32).div_ceil(cols).max(1);
+    let (w, h) = (cols * tile, rows * tile);
+    let mut out = Image { w, h, rgb: vec![0; (w * h * 3) as usize], bone: vec![0; (w * h) as usize] };
+    for (k, c) in cells.iter().enumerate() {
+        let center = bounds.iter().find(|(v, ..)| *v == c.view).map(|(_, lo, hi)| [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]);
+        let img = render_view_at(c.model, &c.pose, c.view, tile, scale, center, c.tex);
+        let (ox, oy) = ((k as u32 % cols) * tile, (k as u32 / cols) * tile);
         for y in 0..tile {
             for x in 0..tile {
                 let si = (y * tile + x) as usize;
-                let di = ((oy + y) * size + ox + x) as usize;
+                let di = ((oy + y) * w + ox + x) as usize;
                 out.rgb[di * 3..di * 3 + 3].copy_from_slice(&img.rgb[si * 3..si * 3 + 3]);
                 out.bone[di] = img.bone[si];
             }
         }
     }
     // thin separator lines
-    for i in 0..size {
-        for (x, y) in [(tile, i), (i, tile)] {
-            let d = ((y * size + x) as usize) * 3;
+    for c in 1..cols {
+        for y in 0..h {
+            let d = ((y * w + c * tile) as usize) * 3;
             out.rgb[d..d + 3].copy_from_slice(&[90, 95, 105]);
         }
     }
-    out
+    for r in 1..rows {
+        for x in 0..w {
+            let d = ((r * tile * w + x) as usize) * 3;
+            out.rgb[d..d + 3].copy_from_slice(&[90, 95, 105]);
+        }
+    }
+    Ok(out)
 }
 
-fn fit_scale(m: &Model, pose: &Pose, view: View, size: u32) -> f64 {
-    let mats = bone_matrices(m, pose);
-    let (f, up_hint) = view.axes();
-    let f = norm(f);
-    let r = norm(cross(f, up_hint));
-    let u = cross(r, f);
-    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
-    for (bi, b) in m.bones.iter().enumerate() {
-        for ci in 0..b.cubes.len() {
-            for p in cube_corners(m, &mats, bi, ci) {
-                let s = [dot(p, r), dot(p, u)];
-                min = [min[0].min(s[0]), min[1].min(s[1])];
-                max = [max[0].max(s[0]), max[1].max(s[1])];
+/// What a preview should show; shared by `render` and the MCP tool `preview`.
+pub struct PreviewOpts<'a> {
+    /// sheet, front, side, top or iso
+    pub view: &'a str,
+    pub anim: Option<&'a str>,
+    pub time: f64,
+    /// 0 = single picture; otherwise this many evenly spaced moments of `anim`
+    pub frames: u32,
+    /// extra rotation per bone, added on top of the animation
+    pub extra: &'a Pose,
+    pub focus: Option<&'a str>,
+    pub size: u32,
+}
+
+/// A model with its texture (`None` = flat colours per bone).
+pub struct Shot<'a> {
+    pub model: &'a Model,
+    pub tex: Option<&'a Texture>,
+}
+
+/// Renders the current model, optionally next to an older version (`before`), and describes the
+/// layout in German for the reader of the image.
+pub fn preview(now: Shot, before: Option<Shot>, o: &PreviewOpts) -> Result<(Image, String), String> {
+    let sheet = o.view == "sheet";
+    let view = if sheet {
+        View::Side
+    } else {
+        View::parse(o.view).ok_or_else(|| format!("Ansicht «{}»: erlaubt sind sheet, front, side, top, iso", o.view))?
+    };
+    for name in o.extra.keys() {
+        if now.model.bone(name).is_none() {
+            return Err(format!("Pose für unbekannten Bone «{name}».{}", crate::did_you_mean(name, now.model.bones.iter().map(|b| b.name.as_str()))));
+        }
+    }
+    if let Some(f) = o.focus.filter(|f| now.model.bone(f).is_none()) {
+        return Err(format!("Bone «{f}» gibt es nicht.{}", crate::did_you_mean(f, now.model.bones.iter().map(|b| b.name.as_str()))));
+    }
+    if o.frames > 0 && o.anim.is_none() {
+        return Err("Für mehrere Bilder (frames) eine Animation angeben (anim)".into());
+    }
+    let frames = if o.frames > 0 { o.frames.clamp(2, 12) } else { 0 };
+
+    // moments to show
+    let first = o.anim.map(|n| now.model.animations.iter().find(|a| a.name == n).ok_or_else(|| format!("Animation «{n}» gibt es nicht.{}", crate::did_you_mean(n, now.model.animations.iter().map(|a| a.name.as_str())))));
+    let first = first.transpose()?;
+    let times: Vec<f64> = match (first, frames) {
+        (Some(a), n) if n > 0 => {
+            // a loop's end equals its start, so leave it out; one-shots show their last moment
+            let steps = if a.loop_mode == crate::model::LoopMode::Loop { n } else { n - 1 };
+            (0..n).map(|i| a.length * i as f64 / steps.max(1) as f64).collect()
+        }
+        _ => vec![o.time],
+    };
+
+    let shots: Vec<(&Shot, &str)> = match &before {
+        Some(b) => vec![(b, "alt"), (&now, "neu")],
+        None => vec![(&now, "")],
+    };
+    let mut cells = Vec::new();
+    for (shot, label) in &shots {
+        let anim = match o.anim {
+            Some(n) => Some(
+                shot.model
+                    .animations
+                    .iter()
+                    .find(|a| a.name == n)
+                    .ok_or_else(|| format!("Animation «{n}» fehlt in der Fassung «{label}»"))?,
+            ),
+            None => None,
+        };
+        for t in &times {
+            let mut pose = anim.map(|a| crate::anim::pose_at(a, *t)).unwrap_or_default();
+            for (bone, extra) in o.extra {
+                let p = pose.entry(bone.clone()).or_default();
+                for i in 0..3 {
+                    p.rot[i] += extra.rot[i];
+                }
+            }
+            let views: &[View] = if sheet && frames == 0 { &SHEET } else { std::slice::from_ref(&view) };
+            for v in views {
+                cells.push(Cell { model: shot.model, pose: pose.clone(), view: *v, tex: shot.tex });
             }
         }
     }
-    let span = (max[0] - min[0]).max(max[1] - min[1]).max(1e-6);
-    (size as f64 * 0.84) / span
+    let per_shot = (cells.len() / shots.len()) as u32;
+    let cols = match (shots.len(), sheet && frames == 0) {
+        (1, true) => 2,
+        (1, false) if per_shot > 4 => per_shot.div_ceil(2),
+        // two single pictures: side by side
+        (2, _) if per_shot == 1 => 2,
+        _ => per_shot,
+    };
+    let img = render_grid(&cells, cols, o.size, o.focus)?;
+
+    let mut legend = Vec::new();
+    let names = ["vorne", "von rechts (+x)", "von oben (vorne unten)", "schräg"];
+    if sheet && frames == 0 {
+        if before.is_some() {
+            legend.push(format!("Oben die alte, unten die neue Fassung. Spalten: {}.", names.join(", ")));
+        } else {
+            legend.push("Bild: oben links vorne, oben rechts von rechts (+x), unten links von oben (vorne unten), unten rechts schräg.".into());
+        }
+    } else if frames > 0 {
+        let ts: Vec<String> = times.iter().map(|t| format!("{t:.2}")).collect();
+        let vname = if sheet { "von rechts (+x)".to_string() } else { o.view.to_string() };
+        legend.push(format!(
+            "Animation «{}», Ansicht {vname}, {} Bilder {} bei t = {} s. Alle Bilder mit derselben Kamera.",
+            o.anim.unwrap_or_default(),
+            frames,
+            if before.is_some() { "pro Zeile (oben alt, unten neu)" } else { "zeilenweise von links nach rechts" },
+            ts.join(", ")
+        ));
+    } else if before.is_some() {
+        legend.push("Links die alte, rechts die neue Fassung, mit derselben Kamera.".into());
+    }
+    if let Some(f) = o.focus {
+        legend.push(format!("Nahansicht: Bone «{f}» mit allem, was daran hängt."));
+    }
+    Ok((img, legend.join(" ")))
 }
 
 pub fn encode_png(img: &Image) -> anyhow::Result<Vec<u8>> {
@@ -570,6 +763,67 @@ mod tests {
         for i in 0..m.bones.len() {
             assert!(img.bone.contains(&(i as u16 + 1)), "bone {} not visible", m.bones[i].name);
         }
+    }
+
+    fn opts<'a>(view: &'a str, extra: &'a Pose) -> PreviewOpts<'a> {
+        PreviewOpts { view, anim: None, time: 0.0, frames: 0, extra, focus: None, size: 96 }
+    }
+
+    fn count(img: &Image, m: &Model, bone: &str) -> usize {
+        let id = m.bone_index(bone).unwrap() as u16 + 1;
+        img.bone.iter().filter(|b| **b == id).count()
+    }
+
+    #[test]
+    fn focus_frames_the_head_larger() {
+        let m = mob();
+        let none = Pose::new();
+        let (whole, _) = preview(Shot { model: &m, tex: None }, None, &opts("front", &none)).unwrap();
+        let o = PreviewOpts { focus: Some("head"), ..opts("front", &none) };
+        let (close, legend) = preview(Shot { model: &m, tex: None }, None, &o).unwrap();
+        assert!(count(&close, &m, "head") > 3 * count(&whole, &m, "head"));
+        assert!(legend.contains("head"));
+        let o = PreviewOpts { focus: Some("tail"), ..opts("front", &none) };
+        assert!(preview(Shot { model: &m, tex: None }, None, &o).is_err());
+    }
+
+    #[test]
+    fn frames_share_one_camera() {
+        let m = mob();
+        let none = Pose::new();
+        let o = PreviewOpts { anim: Some("wave"), frames: 4, ..opts("front", &none) };
+        let (img, legend) = preview(Shot { model: &m, tex: None }, None, &o).unwrap();
+        assert_eq!((img.w, img.h), (4 * 96, 96));
+        assert!(legend.contains("4 Bilder"));
+        // the body does not move in "wave", so it sits on the same pixels in every frame
+        let body = m.bone_index("body").unwrap() as u16 + 1;
+        // bounding box of the body's pixels (the waving arm may hide some of them)
+        let bbox = |k: u32| -> [u32; 4] {
+            let px: Vec<(u32, u32)> =
+                (0..img.h).flat_map(|y| (0..96).map(move |x| (x, y))).filter(|(x, y)| img.bone[(y * img.w + k * 96 + x) as usize] == body).collect();
+            assert!(!px.is_empty());
+            let xs = px.iter().map(|p| p.0);
+            let ys = px.iter().map(|p| p.1);
+            [xs.clone().min().unwrap(), xs.max().unwrap(), ys.clone().min().unwrap(), ys.max().unwrap()]
+        };
+        assert_eq!(bbox(0), bbox(2));
+        // frames need an animation
+        let o = PreviewOpts { frames: 4, ..opts("front", &none) };
+        assert!(preview(Shot { model: &m, tex: None }, None, &o).is_err());
+    }
+
+    #[test]
+    fn compare_puts_old_and_new_side_by_side() {
+        let m = mob();
+        let mut src = include_str!("../examples/test_mob.bf").to_string();
+        src = src.replacen("bone head", "bone head rotate 0 40 0", 1);
+        let old = crate::compile(&src).unwrap();
+        let none = Pose::new();
+        let (img, legend) = preview(Shot { model: &m, tex: None }, Some(Shot { model: &old, tex: None }), &opts("front", &none)).unwrap();
+        assert_eq!((img.w, img.h), (2 * 96, 96));
+        assert!(legend.contains("Links die alte"));
+        let (sheet, _) = preview(Shot { model: &m, tex: None }, Some(Shot { model: &old, tex: None }), &opts("sheet", &none)).unwrap();
+        assert_eq!((sheet.w, sheet.h), (4 * 96, 2 * 96));
     }
 
     #[test]

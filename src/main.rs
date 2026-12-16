@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
-use blockforge::{anim, build, load, mcp, model::Model, render, texture, validate, web};
+use blockforge::{build, load, mcp, model::Model, render, texture, validate, web};
 
 #[derive(Parser)]
 #[command(name = "blockforge", version, about = "GeckoLib-Modelle aus einer Textbeschreibung bauen")]
@@ -83,6 +83,15 @@ enum Cmd {
         /// Mit dem Testmuster (R L O U V H) statt der echten Textur
         #[arg(long, conflicts_with = "flat")]
         uv_test: bool,
+        /// Nahansicht: Kamera auf diesen Bone und alles, was daran hängt (z. B. --focus head)
+        #[arg(long)]
+        focus: Option<String>,
+        /// Filmstreifen: so viele gleichmässig verteilte Zeitpunkte von --anim (2 bis 12)
+        #[arg(long, requires = "anim")]
+        frames: Option<u32>,
+        /// Vorher-nachher: diese ältere Fassung links bzw. oben, mit derselben Kamera
+        #[arg(long)]
+        compare: Option<PathBuf>,
     },
     /// Blockbench-Projekt (.bbmodel, GeckoLib-Format) mit Textur und Animationen
     Bbmodel {
@@ -392,44 +401,42 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             web::serve(&input, port, lan)?;
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Render { input, out, view, pose: pose_args, size, anim: anim_name, time, flat, uv_test } => {
+        Cmd::Render { input, out, view, pose: pose_args, size, anim: anim_name, time, flat, uv_test, focus, frames, compare } => {
             let m = load(&input)?;
-            let mut pose = render::Pose::new();
-            if let Some(n) = &anim_name {
-                let a = m
-                    .animations
-                    .iter()
-                    .find(|a| &a.name == n)
-                    .ok_or_else(|| anyhow::anyhow!("Animation «{n}» gibt es nicht"))?;
-                pose = anim::pose_at(a, time);
-            }
-            // explicit --pose rotations are added on top of the animation
-            for (bone, extra) in render::parse_pose(&pose_args).map_err(anyhow::Error::msg)? {
-                let p = pose.entry(bone).or_default();
-                for i in 0..3 {
-                    p.rot[i] += extra.rot[i];
-                }
-            }
-            for name in pose.keys() {
-                if m.bone(name).is_none() {
-                    anyhow::bail!("Pose für unbekannten Bone «{name}»");
-                }
-            }
+            let extra = render::parse_pose(&pose_args).map_err(anyhow::Error::msg)?;
             let size = size.clamp(32, 2048);
-            let tex = if flat {
-                None
-            } else if uv_test {
-                Some(texture::debug(&m))
-            } else {
-                Some(texture::for_model(&m, base_dir(&input))?)
+            let tex_for = |m: &Model, input: &std::path::Path| -> anyhow::Result<Option<texture::Texture>> {
+                Ok(if flat {
+                    None
+                } else if uv_test {
+                    Some(texture::debug(m))
+                } else {
+                    Some(texture::for_model(m, base_dir(input))?)
+                })
             };
-            let img = if view == "sheet" {
-                render::render_sheet(&m, &pose, size, tex.as_ref())
-            } else {
-                let v = render::View::parse(&view)
-                    .ok_or_else(|| anyhow::anyhow!("--view «{view}»: erlaubt sind sheet, front, side, top, iso"))?;
-                render::render_view(&m, &pose, v, size, None, tex.as_ref())
+            let tex = tex_for(&m, &input)?;
+            let old = match &compare {
+                Some(p) => {
+                    let om = load(p)?;
+                    let ot = tex_for(&om, p)?;
+                    Some((om, ot))
+                }
+                None => None,
             };
+            let opts = render::PreviewOpts {
+                view: &view,
+                anim: anim_name.as_deref(),
+                time,
+                frames: frames.unwrap_or(0),
+                extra: &extra,
+                focus: focus.as_deref(),
+                size,
+            };
+            let before = old.as_ref().map(|(om, ot)| render::Shot { model: om, tex: ot.as_ref() });
+            let (img, legend) = render::preview(render::Shot { model: &m, tex: tex.as_ref() }, before, &opts).map_err(anyhow::Error::msg)?;
+            if !legend.is_empty() && (compare.is_some() || frames.is_some() || focus.is_some()) {
+                println!("{legend}");
+            }
             // "_preview" so it never overwrites the texture <model>.png
             let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}_preview.png", m.name)));
             render::write_png(&img, &path)?;

@@ -674,6 +674,33 @@ mod tests {
     }
 
     #[test]
+    fn rotated_north_reaches_native_pixels_and_web_data() {
+        use crate::render::{render_view, Pose, View};
+        let m = crate::compile(
+            "texture 2x2\nbone b\ncube c size 2 2 1 at 0 0 0 face north 0 0 2 2 rot 90",
+        ).unwrap();
+        // Red/green on top, blue/yellow below. Emit mask removes lighting.
+        let tex = Texture {
+            w: 2, h: 2,
+            rgba: vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255],
+            emit: vec![1; 4],
+        };
+        let img = render_view(&m, &Pose::new(), View::Front, 64, None, Some(&tex));
+        for (x, y, expected) in [
+            (16, 16, [0, 0, 255]), (48, 16, [255, 0, 0]),
+            (16, 48, [255, 255, 0]), (48, 48, [0, 255, 0]),
+        ] {
+            let i: usize = (y * 64 + x) * 3;
+            assert_eq!(&img.rgb[i..i + 3], &expected);
+        }
+        let data = crate::web::data_json(&m, &[], Some(&tex));
+        assert_eq!(
+            data["bones"][0]["cubes"][0]["uv"][4],
+            serde_json::json!([[2.0, 0.0], [2.0, 2.0], [0.0, 2.0], [0.0, 0.0]]),
+        );
+    }
+
+    #[test]
     fn mirrored_cube_uses_the_other_side_rect_reversed() {
         let m = crate::compile("texture 64x64\nbone r\ncube c size 4 4 4 at 6 0 0 uv 0 0\nmirror r -> l").unwrap();
         let r = &m.bones[0].cubes[0];

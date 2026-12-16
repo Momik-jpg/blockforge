@@ -1,4 +1,4 @@
-# Living Fox v9 – Fuchs der Living-Fraktion für UMR
+# Living Fox v10 – Fuchs der Living-Fraktion für UMR
 # Keilförmiger Kopf, tiefe Brust und schlanke Taille, buschiger Schwanz mit dunklem Band,
 # schlanke Beine mit Wurzelringen, Moos das an den Seiten herunterwächst, grüne Leuchtpilze.
 # Mob schaut nach -z, rechte Seite = +x.
@@ -36,51 +36,57 @@ bone hips parent body pivot 0 11 3
   mark hips.hips +x 0 0 5 1 #b8551a
   mark hips.hips -x 0 0 5 1 #b8551a
 
-# --- Kopf: Keil aus Hinterkopf, Wangenkrause, Gesicht, Schnauze ----------
-# Hals als eigener Bone: bleibt am Körper, der Kopf dreht sich darauf
+# --- Kopf: Keil aus Hinterkopf, Wangenbüschel, Gesicht, Schnauze ---------
+# Hals als eigener Bone: bleibt am Körper, der Kopf dreht sich darauf.
+# Der Nacken ist ein schräger Teil: vom Hinterkopf fällt die Linie zu den Schultern ab.
 bone neck parent body pivot 0 13.5 -7.5
-  cube neck size 4.5 5 3.5 from -2.25 11 -10
-  cube nape size 5 2 3.5 from -2.5 15 -9.5
+  cube neck size 5 4.5 4.5 from -2.5 11 -10.5
   paint neck #d4691f
-  paint neck.neck front bottom #f2e6d0
-  mark neck.nape top 1 0 3 3.5 #b8551a              # dunklerer Nacken
-  mark neck.nape back 0 0 5 1 #b8551a
+  paint neck.neck front bottom #f2e6d0             # weisse Kehle bis zur Brust
+
+bone scruff parent neck pivot 0 16 -9.5 rotate 30 0 0
+  cube scruff size 4.75 2.5 7.5 from -2.375 14.5 -10
+  paint scruff #c45d18
+  mark scruff.scruff top 1.375 0 2 7.5 #a84a14       # Rückenstrich läuft über den Nacken
 
 bone head parent neck pivot 0 14 -9.5
-  cube skull size 6 5 4 from -3 13.5 -13
-  cube ruff size 7 2 2.5 from -3.5 12.5 -12.5
-  cube muzzle size 3 2.5 3.5 from -1.5 13.5 -16.5
-  cube nose size 2 1.25 1 from -1 15 -17.25
+  cube skull size 6 5 4.5 from -3 13.5 -13
+  cube cheek_r size 1 2 2.5 from 2.5 13 -12.5
+  cube cheek_l size 1 2 2.5 from -3.5 13 -12.5
+  cube muzzle size 3 2.25 4.5 from -1.5 13.25 -17
+  cube nose size 1.5 1 1 from -0.75 14.75 -17.75
   paint head #d4691f
-  paint head.ruff +x -x bottom front #f2e6d0   # Wangenfell flach am Kiefer
-  paint head.muzzle +x -x bottom front #f2e6d0 # Schnauze: oben orange, Seiten weiss
+  paint head.cheek_r +x -x bottom front back #f2e6d0   # Wangenbüschel: weiss, oben orange
+  paint head.cheek_l +x -x bottom front back #f2e6d0
+  paint head.muzzle bottom #f2e6d0
   paint head.nose #141010
-  mark head.muzzle top 1 0 1 3.5 #b8551a           # dunkler Nasenrücken
-  # Gesicht direkt auf der Schädelfront: Braue, grosse Iris, Schlitzpupille, Glanzpunkt, Tränenstreifen
-  mark head.skull top 2 0 2 4 #b8551a             # Rückenstrich beginnt auf dem Kopf
-  mark head.skull front 0 3 1.5 2 #f2e6d0          # weisse Wangen
-  mark head.skull front 4.5 3 1.5 2 #f2e6d0
-  # Augen nach Pixel-Art-Regeln: kein Ring rundherum, dunkle Lidlinie oben, Pupille zur Nase,
+  # Schnauze oben orange, unten weiss, dunkler Nasenrücken und dunkler Streifen vom Auge
+  mark head.muzzle +x 0 1.25 4.5 1 #f2e6d0
+  mark head.muzzle -x 0 1.25 4.5 1 #f2e6d0
+  mark head.muzzle front 0 1.25 3 1 #f2e6d0
+  mark head.muzzle top 1 0 1 4.5 #b8551a
+  mark head.muzzle +x 2.5 0.75 2 0.25 #3a1a0c
+  mark head.muzzle -x 0 0.75 2 0.25 #3a1a0c
+  mark head.skull top 2 0 2 4.5 #a84a14             # Rückenstrich beginnt auf dem Kopf
+  mark head.skull front 0 3.25 1.5 1.75 #f2e6d0      # weisse Wangen unter den Augen
+  mark head.skull front 4.5 3.25 1.5 1.75 #f2e6d0
+  # Augen nach Pixel-Art-Regeln: Stirn darüber, kein Ring, dunkle Lidlinie oben, Pupille zur Nase,
   # Glanzpunkt bei beiden Augen auf derselben Seite, Mandelform durch abgeschnittene Ecke
-  mark head.skull front 0.25 0.25 2 0.5 #e89a5a       # helle Braue
-  mark head.skull front 3.75 0.25 2 0.5 #e89a5a
-  mark head.skull front 0.25 0.75 2 0.25 #2a1610      # Lidlinie
-  mark head.skull front 3.75 0.75 2 0.25 #2a1610
-  mark head.skull front 0.5 1 1.5 0.5 #d4ff6a glow
-  mark head.skull front 4 1 1.5 0.5 #d4ff6a glow
-  mark head.skull front 0.5 1.5 1.5 0.5 #92dc34 glow
-  mark head.skull front 4 1.5 1.5 0.5 #92dc34 glow
-  mark head.skull front 0.5 1.75 0.25 0.25 #b85a1c    # Mandelform aussen unten
-  mark head.skull front 5.25 1.75 0.25 0.25 #b85a1c
-  mark head.skull front 1.5 1 0.25 1 #0a0d08          # Schlitzpupille, zur Nase versetzt
-  mark head.skull front 4.25 1 0.25 1 #0a0d08
-  mark head.skull front 0.75 1 0.25 0.25 #ffffff glow # Glanzpunkt
-  mark head.skull front 4.75 1 0.25 0.25 #ffffff glow
-  mark head.skull front 1.75 2 0.25 1.5 #3a1a0c       # Tränenstreifen vom inneren Winkel
-  mark head.skull front 4 2 0.25 1.5 #3a1a0c
+  mark head.skull front 0.75 1 1.5 0.25 #6a3418      # weiche Lidlinie
+  mark head.skull front 3.75 1 1.5 0.25 #6a3418
+  mark head.skull front 0.75 1.25 1.5 0.5 #d4ff6a glow
+  mark head.skull front 3.75 1.25 1.5 0.5 #d4ff6a glow
+  mark head.skull front 0.75 1.75 1.5 0.5 #92dc34 glow
+  mark head.skull front 3.75 1.75 1.5 0.5 #92dc34 glow
+  mark head.skull front 0.75 2 0.25 0.25 #c45d18     # Mandelform aussen unten
+  mark head.skull front 5 2 0.25 0.25 #c45d18
+  mark head.skull front 1.5 1.25 0.25 1 #0a0d08      # Schlitzpupille, leicht zur Nase
+  mark head.skull front 4.25 1.25 0.25 1 #0a0d08
+  mark head.skull front 1 1.25 0.25 0.25 #ffffff glow # Glanzpunkt
+  mark head.skull front 4 1.25 0.25 0.25 #ffffff glow
 
 bone jaw parent head pivot 0 13.5 -13
-  cube jaw size 2.5 1 3 from -1.25 12.5 -16
+  cube jaw size 2.5 1 3.5 from -1.25 12.75 -16.5
   paint jaw #f2e6d0
 
 bone right_ear parent head pivot 2 18 -10.5 rotate -8 0 -20

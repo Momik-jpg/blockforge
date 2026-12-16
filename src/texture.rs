@@ -120,7 +120,6 @@ fn axes(face: Face) -> ((usize, bool), (usize, bool)) {
 fn face_map(c: &Cube, face: Face) -> Option<FaceMap> {
     if let Uv::PerFace(list) = &c.uv {
         // mirror swaps east/west and up/down for per-face UV (formats.md §2.2);
-        // uv_rotation is not shown in previews (approximation)
         let lookup = if c.mirror {
             match face {
                 Face::PosX => Face::NegX,
@@ -134,6 +133,15 @@ fn face_map(c: &Cube, face: Face) -> Option<FaceMap> {
         };
         let f = list.iter().find(|x| x.face() == Some(lookup))?;
         let (u, v) = axes(face);
+        // Map each geometry corner back to the clockwise-rotated texture.
+        // corner_uvs mirrors U after the turn, then applies signed extents.
+        let flip = |(axis, pos): (usize, bool)| (axis, !pos);
+        let (u, v) = match f.rotation.rem_euclid(360) {
+            90 => (v, flip(u)),
+            180 => (flip(u), flip(v)),
+            270 => (flip(v), u),
+            _ => (u, v),
+        };
         return Some(FaceMap { rect: [f.uv[0], f.uv[1], f.size[0], f.size[1]], u, v });
     }
     let Uv::Box([u, v]) = c.uv else { return None };
@@ -632,6 +640,37 @@ mod tests {
         assert_eq!(uv[0], [12.0, 16.0]); // min x, bottom
         assert_eq!(uv[1], [4.0, 16.0]); // max x, bottom
         assert_eq!(uv[2], [4.0, 4.0]); // max x, top
+    }
+
+    #[test]
+    fn per_face_rotation_matches_geckolib_corner_order() {
+        // VertexSet quad order (docs/formats.md §2.2–3), not the renderer's winding.
+        let quads = [
+            ("north", Face::NegZ, [2, 3, 1, 0]),
+            ("south", Face::PosZ, [7, 6, 4, 5]),
+            ("east", Face::PosX, [3, 7, 5, 1]),
+            ("west", Face::NegX, [6, 2, 0, 4]),
+            ("up", Face::PosY, [6, 7, 3, 2]),
+            ("down", Face::NegY, [0, 1, 5, 4]),
+        ];
+        for (i, (name, _, _)) in quads.iter().enumerate() {
+            for mirror in [false, true] {
+                let target = if mirror { [0, 1, 3, 2, 5, 4][i] } else { i };
+                let (_, face, corners) = quads[target];
+                for (degrees, turns) in [(0, 0), (90, 1), (180, 2), (270, 3), (-90, 3), (450, 1)] {
+                    let flag = if mirror { "mirror" } else { "" };
+                    let m = crate::compile(&format!(
+                        "texture 64x64\nbone b\ncube c size 8 12 4 at 0 0 0 face {name} 16 13 -6 4 rot {degrees} {flag}"
+                    )).unwrap();
+                    let c = &m.bones[0].cubes[0];
+                    // Signed, non-square UV rectangle; GeckoLib reverses U unless mirrored.
+                    let (a, b) = if mirror { (16.0, 10.0) } else { (10.0, 16.0) };
+                    let mut expected = [[a, 13.0], [b, 13.0], [b, 17.0], [a, 17.0]];
+                    expected.rotate_left(turns);
+                    assert_eq!(corner_uvs(c, face, corners), Some(expected), "{name} {degrees} {flag}");
+                }
+            }
+        }
     }
 
     #[test]

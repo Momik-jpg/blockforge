@@ -111,3 +111,43 @@ test('a brief elastic movement samples its first overshoot', () => {
   v.node('#scrub').oninput({target:{value:107}});
   inside(v.frame(),360,720,'elastic overshoot');
 });
+
+test('scrubbing a loop to 100% holds its final step key until playback resumes', () => {
+  const clip = { ...wave, tracks:[{bone:'arm',channel:'position',keys:[
+    {t:0,v:[0,0,0],ease:'linear'}, {t:1,v:[16,0,0],ease:'step'},
+  ]}] };
+  const v = viewer([arm],[clip]);
+  v.view('front');
+  const slider = v.node('#scrub'), play = v.node('#play');
+  slider.oninput({target:{value:'0'}});
+  const start = v.frame().corners[0][0];
+  slider.oninput({target:{value:'1000'}});
+  for (let i=0; i<2; i++) {
+    assert.notEqual(v.frame().corners[0][0],start);
+    assert.equal(+slider.value,1000);
+    assert.equal(v.node('#time').textContent,'1.00 s / 1 s');
+  }
+  play.onclick();
+  assert.equal(v.frame().corners[0][0],start);
+  assert.equal(+slider.value,1);
+  slider.oninput({target:{value:'999'}});
+  play.onclick();
+  assert.equal(v.frame().corners[0][0],start);
+  assert.equal(+slider.value,0);
+});
+
+test('one-shot and hold stop at the end and restart on a single click', () => {
+  for (const loop of ['once','hold']) {
+    const v = viewer([arm],[{...wave,loop}]);
+    v.node('#scrub').oninput({target:{value:'999'}});
+    const play = v.node('#play');
+    play.onclick();
+    v.frame();
+    assert.equal(+v.node('#scrub').value,1000);
+    assert.equal(play.textContent,'▶ Abspielen');
+    play.onclick();
+    v.frame();
+    assert.equal(+v.node('#scrub').value,1);
+    assert.equal(play.textContent,'⏸ Pause');
+  }
+});

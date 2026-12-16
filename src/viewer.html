@@ -144,8 +144,12 @@ function sample(track, t) {
   if (b.ease === 'catmullrom') { const p0 = i>0?k[i-1].v:a.v, p3 = i+2<=last?k[i+2].v:b.v; return [0,1,2].map(c => catmull(p0[c],a.v[c],b.v[c],p3[c],x)); }
   const y = ease(b.ease, x); return [0,1,2].map(c => a.v[c]+(b.v[c]-a.v[c])*y); }
 function poseAt(anim, t) {
-  const pose = {}; if (!anim) return pose;
+  if (!anim) return {};
   t = anim.loop === 'loop' ? ((t % anim.length) + anim.length) % anim.length : Math.min(anim.length, Math.max(0, t));
+  return poseAtTime(anim, t);
+}
+function poseAtTime(anim, t) {
+  const pose = {};
   for (const tr of anim.tracks) { const p = pose[tr.bone] ||= {rot:[0,0,0], pos:[0,0,0], scale:[1,1,1]};
     p[tr.channel === 'rotation' ? 'rot' : tr.channel === 'position' ? 'pos' : 'scale'] = sample(tr, t); }
   return pose; }
@@ -175,12 +179,70 @@ const VIEWS = { front:{yaw:0,pitch:0}, side:{yaw:90,pitch:0}, iso:{yaw:35,pitch:
 // positive pitch = from above.
 function viewMatrix() { return mul(R([-cam.pitch,0,0]), R([0,cam.yaw,0])); }
 
-let center = [0,12,0], extent = 24;
-function measure() {
-  let lo=[1e9,1e9,1e9], hi=[-1e9,-1e9,-1e9];
-  for (const b of data.bones) for (const c of b.cubes) for (let i=0;i<3;i++) { lo[i]=Math.min(lo[i],c.from[i]); hi[i]=Math.max(hi[i],c.from[i]+c.size[i]); }
-  if (lo[0] > hi[0]) { center=[0,8,0]; extent=16; return; }
-  center = lo.map((v,i)=>(v+hi[i])/2); extent = Math.max(...hi.map((v,i)=>v-lo[i]), 8); }
+let center = [0,8,0], extent = 16, boundsCorners = [];
+let fittedData, fittedAnim;
+function measure(anim) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const includePose = pose => {
+    const mats = boneMatrices(pose);
+    for (const b of data.bones) for (const c of b.cubes) for (const p of cubeCorners(c, mats[b.name]))
+      for (let i=0; i<3; i++) { lo[i] = Math.min(lo[i], p[i]); hi[i] = Math.max(hi[i], p[i]); }
+  };
+  if (anim && anim.length > 0) {
+    // Use one frame for the clip. Always sample across the whole duration,
+    // then spend the remaining budget on exact keys and short transitions.
+    const budget = 96, steps = Math.min(32, Math.ceil(anim.length * 30)), times = new Set();
+    for (let i=0; i<=steps; i++) times.add(i / steps * anim.length);
+    const keys = new Set(), peaks = new Set();
+    // The largest elastic overshoot is before the first quarter of the segment.
+    const elasticPeak = (Math.atan(2*PI / (3*Math.log(2))) + PI/2) / (20*PI/3);
+    for (const track of anim.tracks) for (let i=0; i<track.keys.length; i++) {
+      const key = track.keys[i], next = track.keys[i+1];
+      if (key.t >= 0 && key.t <= anim.length) keys.add(key.t);
+      const f = next?.ease === 'easeOutElastic' ? elasticPeak : next?.ease === 'easeInElastic' ? 1-elasticPeak : null;
+      if (f !== null) {
+        const t = key.t + (next.t-key.t)*f;
+        if (t >= 0 && t <= anim.length) peaks.add(t);
+      }
+    }
+    for (const source of [keys, peaks]) {
+      const sorted = [...source].filter(t=>!times.has(t)).sort((a,b)=>a-b);
+      const count = Math.min(sorted.length, budget-times.size);
+      for (let i=0; i<count; i++) times.add(sorted[Math.floor((i+0.5)*sorted.length/count)]);
+      if (times.size >= budget) break;
+    }
+    if (times.size < budget) {
+      const boundaries = [...times].sort((a,b) => a-b);
+      for (let i=1; i<boundaries.length && times.size<budget; i++)
+        times.add((boundaries[i-1] + boundaries[i]) / 2);
+    }
+    for (const t of times) includePose(poseAtTime(anim, t));
+  } else includePose({});
+  if (!lo.every(Number.isFinite) || !hi.every(Number.isFinite)) {
+    center = [0,8,0]; extent = 16; boundsCorners = []; return;
+  }
+  center = lo.map((v,i)=>(v+hi[i])/2);
+  extent = Math.max(...hi.map((v,i)=>v-lo[i]), 8);
+  boundsCorners = Array.from({length:8}, (_,i) => [i&1?hi[0]:lo[0], i&2?hi[1]:lo[1], i&4?hi[2]:lo[2]]);
+}
+
+function cameraProjection(V, w, h) {
+  const D = extent * 4;
+  const toView = p => ap(V, sub(p, center));
+  const perspective = q => D / (D+q[2]);
+  let scale = Math.min(w,h) * 0.62 / extent * BASE_ZOOM;
+  // Cap the default zoom using the projected envelope; manual zoom can still crop.
+  for (const p of boundsCorners) {
+    const q = toView(p), f = perspective(q);
+    if (q[0]) scale = Math.min(scale, w * 0.44 / Math.abs(q[0]*f));
+    if (q[1]) scale = Math.min(scale, h * 0.44 / Math.abs(q[1]*f));
+  }
+  scale *= cam.zoom / BASE_ZOOM;
+  return { D, project: p => {
+    const q = toView(p), f = perspective(q);
+    return [w/2-q[0]*scale*f, h/2-q[1]*scale*f, q[2]];
+  } };
+}
 
 let zbuf = null, fbuf = null, cbuf = null;
 let textures = { tex: null, uvtest: null };
@@ -198,12 +260,12 @@ function draw(pose) {
   if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
   if (!data) return;
-  const V = viewMatrix(), scale = Math.min(w,h) * 0.62 / extent * cam.zoom, D = extent * 4;
-  const project = p => { const q = ap(V, sub(p, center)); const f = D/(D+q[2]); return [w/2 - q[0]*scale*f, h/2 - q[1]*scale*f, q[2]]; };
+  const V = viewMatrix(), { D, project } = cameraProjection(V, w, h);
   const light = norm([0.35,1,-0.6]);
   if ($('#grid').checked) { // floor grid in block steps (16 px), drawn first as background
-    const g = Math.ceil(extent/16)+1; ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1; ctx.beginPath();
-    for (let i=-g;i<=g;i++) for (const [a,b] of [[[i*16,0,-g*16],[i*16,0,g*16]], [[-g*16,0,i*16],[g*16,0,i*16]]]) {
+    const step = 16 * Math.max(1, Math.ceil(extent / (16 * 24)));
+    const g = Math.ceil(extent/step)+1; ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let i=-g;i<=g;i++) for (const [a,b] of [[[i*step,0,-g*step],[i*step,0,g*step]], [[-g*step,0,i*step],[g*step,0,i*step]]]) {
       const pa = project(a), pb = project(b); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); }
     ctx.stroke(); }
 
@@ -289,9 +351,10 @@ function fillUi(keepAnim) {
   sel.value = data.animations.some(a => a.name === prev) ? prev : (data.animations[0]?.name ?? '');
   $('#bones').innerHTML = data.bones.map((b,i) => `<li><span class="sw" style="background:rgb(${PALETTE[i%PALETTE.length]})"></span>${b.name}</li>`).join('');
   $('#diags').innerHTML = data.diags.length ? data.diags.map(d => `<div class="diag ${d.startsWith('FEHLER')?'err':''}">${d.replace(/</g,'&lt;')}</div>`).join('') : '<div style="color:#7bd88f;font-size:13px">✓ keine Probleme</div>';
-  measure(); }
+}
 function frame(now) {
   const dt = (now - last)/1000; last = now; const a = currentAnim();
+  if (data && (data !== fittedData || a !== fittedAnim)) { measure(a); fittedData = data; fittedAnim = a; }
   if (a && playing) { t += dt * +$('#speed').value; if (a.loop !== 'loop' && t > a.length) t = a.length; }
   if (a) { $('#scrub').value = Math.round(((a.loop==='loop' ? t % a.length : Math.min(t,a.length)) / a.length) * 1000);
            $('#time').textContent = `${(a.loop==='loop' ? t % a.length : Math.min(t,a.length)).toFixed(2)} s / ${a.length} s`; }

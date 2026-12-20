@@ -4,6 +4,8 @@ pub mod anim;
 pub mod animtools;
 pub mod bake;
 pub mod build;
+pub mod foreign;
+pub mod edit;
 pub mod geom;
 pub mod scene;
 pub mod spec;
@@ -77,15 +79,27 @@ pub fn compile(src: &str) -> anyhow::Result<Model> {
     Ok(m)
 }
 
-/// Loads a `.bf` or `.geo.json` file into a model.
+/// Loads a `.bf`, `.geo.json`, Blockbench `.bbmodel` or Java block/item `.json` into a model.
 pub fn load(path: &std::path::Path) -> anyhow::Result<Model> {
+    Ok(load_any(path)?.model)
+}
+
+/// Like `load`, plus the embedded texture (`.bbmodel`, Java models) and notes about anything
+/// that was simplified.
+pub fn load_any(path: &std::path::Path) -> anyhow::Result<foreign::Loaded> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("{} kann nicht gelesen werden: {e}", path.display()))?;
-    if path.to_string_lossy().ends_with(".json") {
-        let v: serde_json::Value = serde_json::from_str(&text)?;
-        export::geo::from_json(&v).map_err(anyhow::Error::msg)
-    } else {
-        compile(&text)
+    match foreign::kind(path, &text) {
+        foreign::Kind::Bf => Ok(foreign::Loaded { model: compile(&text)?, tex: None, notes: Vec::new() }),
+        foreign::Kind::Geo => {
+            let v: serde_json::Value = serde_json::from_str(&text)?;
+            Ok(foreign::Loaded { model: export::geo::from_json(&v).map_err(anyhow::Error::msg)?, tex: None, notes: Vec::new() })
+        }
+        foreign::Kind::BbModel => {
+            let v: serde_json::Value = serde_json::from_str(&text)?;
+            foreign::from_bbmodel(&v)
+        }
+        foreign::Kind::Java => foreign::from_java(path),
     }
 }
 

@@ -90,9 +90,11 @@ pub fn find_glow(tex_path: &Path) -> Option<PathBuf> {
 
 /// Loads a `.bf` or `.geo.json` with animations, texture and glow layer.
 pub fn load(path: &Path, tex_override: Option<&Path>, anim_override: Option<&Path>) -> anyhow::Result<Scene> {
-    let is_json = path.to_string_lossy().ends_with(".json");
-    let mut notes = Vec::new();
-    let mut model = crate::load(path)?;
+    let loaded = crate::load_any(path)?;
+    let foreign_tex = loaded.tex;
+    let mut notes = loaded.notes;
+    let mut model = loaded.model;
+    let is_json = path.to_string_lossy().ends_with(".json") && foreign_tex.is_none();
     let dir = path.parent().unwrap_or(Path::new("."));
     if is_json {
         if let Some(a) = anim_override.map(Path::to_path_buf).or_else(|| find_animation(path)) {
@@ -105,9 +107,10 @@ pub fn load(path: &Path, tex_override: Option<&Path>, anim_override: Option<&Pat
         None if is_json => find_texture(path),
         None => model.look.file.as_ref().map(|f| dir.join(f)),
     };
-    let mut tex = match &tex_path {
-        Some(p) => Texture::load_png(p)?,
-        None => texture::generate(&model),
+    let mut tex = match (&tex_path, foreign_tex) {
+        (Some(p), _) => Texture::load_png(p)?,
+        (None, Some(t)) => t,
+        (None, None) => texture::generate(&model),
     };
     if let Some(p) = &tex_path {
         if let Some(g) = find_glow(p) {

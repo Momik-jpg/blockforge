@@ -13,6 +13,9 @@ blockforge ersetzt Blockbench samt Add-ons für alles, was sich als Befehl ausdr
 | `render_blender.py`, `shot.js` | `blockforge render` (Studio, Kamera, Zoom, Rundum) |
 | Blender-Export | `blockforge gltf` / `obj` |
 | Spiegeln/Generieren in `anim_drache.py` | `blockforge anim mirror|gen|bake|speed` |
+| Blockbench öffnen und exportieren | `blockforge convert x.bbmodel y.geo.json` (oder jedes andere Ziel) |
+| Blockbench-Optimize-Plugin | `blockforge optimize` |
+| Farbvarianten in einem Malprogramm | `blockforge tex --hue …` |
 
 ## Typischer Ablauf für einen Mob
 

@@ -1,0 +1,10 @@
+# blockforge
+
+> Headless Blockbench for AI agents: build, edit, texture, animate, render, compare and export Minecraft models (GeckoLib, Bedrock, Java block/item) from text. One Rust binary, CLI + MCP server.
+
+- [Agent instructions](AGENTS.md): coordinate system, inputs, every command, quality rules
+- [Language and commands on one page](src/spec.rs): same text as `blockforge spec`
+- [Workshop workflow](docs/werkstatt.md): typical pipeline from model to mod (German)
+- [Connect your AI](docs/ki-einrichten.md): MCP setup for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI, VS Code (German)
+- [File formats](docs/formats.md): GeckoLib/Bedrock/Blockbench details
+- [Skill](skills/blockforge/SKILL.md): drop-in skill file for agents that support skills

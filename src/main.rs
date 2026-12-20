@@ -379,6 +379,90 @@ enum Cmd {
         #[arg(long, default_value_t = 1.0)]
         amp: f64,
     },
+    /// Java-Edition-Block/Item-Modell (.json + .png), mit Anzeige-Einstellungen (Hand, GUI, Boden)
+    Java {
+        input: PathBuf,
+        /// Ziel-.json (Standard: <modell>.json neben der Eingabe)
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Textur-ID im Modell, z. B. usless_mobs:block/glutlampe
+        #[arg(long)]
+        id: Option<String>,
+        /// Item statt Block (andere Anzeige-Einstellungen)
+        #[arg(long)]
+        item: bool,
+        /// Direkt in einen Ressourcenordner (…/src/main/resources), braucht --modid
+        #[arg(long)]
+        assets: Option<PathBuf>,
+        #[arg(long)]
+        modid: Option<String>,
+        #[arg(long)]
+        texture: Option<PathBuf>,
+    },
+    /// Umwandeln nach Dateiendung: .geo.json .bbmodel .glb .obj .bf .json (Java) .html .png
+    Convert {
+        input: PathBuf,
+        /// Zieldatei; das Format folgt aus der Endung
+        output: PathBuf,
+        #[arg(long)]
+        texture: Option<PathBuf>,
+    },
+    /// Bearbeiten: --move, --scale, --rename alt=neu, --delete bone, --parent bone=eltern, --rotate bone=x,y,z, --ground
+    Edit {
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+        /// ganzes Modell verschieben: dx,dy,dz
+        #[arg(long = "move")]
+        mv: Option<String>,
+        /// ganzes Modell skalieren (um 0,0,0; Textur bleibt)
+        #[arg(long)]
+        scale: Option<f64>,
+        #[arg(long)]
+        rename: Vec<String>,
+        #[arg(long)]
+        delete: Vec<String>,
+        /// bone=eltern (eltern leer = oberste Ebene)
+        #[arg(long)]
+        parent: Vec<String>,
+        /// bone=x,y,z Ruhedrehung setzen
+        #[arg(long)]
+        rotate: Vec<String>,
+        /// auf den Boden stellen und mittig ausrichten
+        #[arg(long)]
+        ground: bool,
+    },
+    /// Verdeckte Würfel und Flächen entfernen (wie das Blockbench-Optimize-Plugin, bewegungssicher)
+    Optimize {
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+    },
+    /// Textur-Werkzeuge: Farbvarianten (--hue/--sat/--bright/--tint) und --resize BxH
+    Tex {
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Farbton drehen, Grad
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        hue: f64,
+        #[arg(long, default_value_t = 1.0)]
+        sat: f64,
+        #[arg(long, default_value_t = 1.0)]
+        bright: f64,
+        /// Tönung #rrggbb
+        #[arg(long)]
+        tint: Option<String>,
+        /// Stärke der Tönung 0..1
+        #[arg(long, default_value_t = 0.5)]
+        tint_amount: f64,
+        /// auch leuchtende Texel umfärben
+        #[arg(long)]
+        glow_too: bool,
+        /// neue Bildgrösse BxH (UV bleibt, nur Auflösung ändert sich)
+        #[arg(long)]
+        resize: Option<String>,
+    },
     /// Kurze Sprach- und Befehlsreferenz für KI-Assistenten (wie `sculta spec`)
     Spec,
     /// MCP-Server über stdio für KI-Assistenten (Claude Code u. a.)
@@ -408,6 +492,22 @@ struct Imported {
 /// GeckoLib folders (geo/ -> ../animations, ../textures/entity).
 fn import_files(input: &Path, anim_file: Option<PathBuf>, tex_file: Option<PathBuf>) -> anyhow::Result<Imported> {
     let text = std::fs::read_to_string(input)?;
+    let k = blockforge::foreign::kind(input, &text);
+    if matches!(k, blockforge::foreign::Kind::BbModel | blockforge::foreign::Kind::Java) {
+        // Blockbench project or Java model: texture is embedded/resolved, write it next to the input
+        let l = blockforge::load_any(input)?;
+        let texture = match (tex_file, l.tex) {
+            (Some(t), _) => Some(t),
+            (None, Some(t)) => {
+                let p = base_dir(input).join(format!("{}.png", l.model.name));
+                t.write_png(&p)?;
+                eprintln!("Textur geschrieben: {}", p.display());
+                Some(p)
+            }
+            (None, None) => None,
+        };
+        return Ok(Imported { model: l.model, texture, notes: l.notes });
+    }
     let v: serde_json::Value = serde_json::from_str(&text)?;
     let mut m = blockforge::export::geo::from_json(&v).map_err(anyhow::Error::msg)?;
     let mut notes = Vec::new();
@@ -575,13 +675,13 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Web { input, out } => {
-            let m = load(&input)?;
-            let diags = validate::check(&m);
+            let sc = scene::load(&input, None, None)?;
+            let m = &sc.model;
+            let diags = validate::check(m);
             let path = out.unwrap_or_else(|| {
                 input.parent().unwrap_or(Path::new(".")).join(format!("{}.html", m.name))
             });
-            let tex = texture::for_model(&m, base_dir(&input))?;
-            write_file(&path, &web::static_page(&m, &diags, Some(&tex)))?;
+            write_file(&path, &web::static_page(m, &diags, Some(&sc.tex)))?;
             println!("Im Browser öffnen: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
@@ -934,6 +1034,161 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Cmd::Spec => {
             print!("{}", blockforge::spec::TEXT);
             Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Java { input, out, id, item, assets, modid, texture: t } => {
+            let sc = scene::load(&input, t.as_deref(), None)?;
+            let kind = if item { "item" } else { "block" };
+            let name = sc.model.name.clone();
+            let (json_path, png_path, tex_id) = match (&assets, &modid) {
+                (Some(a), Some(mid)) => (
+                    a.join("assets").join(mid).join("models").join(kind).join(format!("{name}.json")),
+                    a.join("assets").join(mid).join("textures").join(kind).join(format!("{name}.png")),
+                    format!("{mid}:{kind}/{name}"),
+                ),
+                (Some(_), None) => anyhow::bail!("--assets braucht --modid"),
+                _ => {
+                    let j = out.clone().unwrap_or_else(|| base_dir(&input).join(format!("{name}.json")));
+                    let p = j.with_extension("png");
+                    (j, p, id.clone().unwrap_or_else(|| format!("minecraft:{kind}/{name}")))
+                }
+            };
+            let tex_id = id.unwrap_or(tex_id);
+            let (v, notes) = blockforge::foreign::to_java(&sc.model, &tex_id, item);
+            if let Some(d) = json_path.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            if let Some(d) = png_path.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            write_file(&json_path, &(serde_json::to_string_pretty(&v)? + "\n"))?;
+            sc.tex.write_png(&png_path)?;
+            for n in &notes {
+                eprintln!("Hinweis: {n}");
+            }
+            println!("geschrieben: {}", png_path.display());
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Convert { input, output, texture: t } => {
+            let sc = scene::load(&input, t.as_deref(), None)?;
+            for n in &sc.notes {
+                eprintln!("Hinweis: {n}");
+            }
+            let o = output.to_string_lossy().to_lowercase();
+            let dir = base_dir(&output).to_path_buf();
+            std::fs::create_dir_all(&dir)?;
+            let stem = output.file_name().and_then(|f| f.to_str()).unwrap_or("modell").split('.').next().unwrap_or("modell").to_string();
+            if o.ends_with(".geo.json") {
+                return save_out(&sc, &dir, &stem, false);
+            } else if o.ends_with(".bbmodel") {
+                let v = blockforge::export::bbmodel::to_json(&sc.model, &sc.tex)?;
+                write_file(&output, &serde_json::to_string(&v)?)?;
+            } else if o.ends_with(".glb") {
+                std::fs::write(&output, blockforge::export::gltf::to_glb(&sc.model, &sc.tex, 24.0)?)?;
+            } else if o.ends_with(".obj") {
+                let (obj, mtl) = blockforge::export::gltf::to_obj(&sc.model, &format!("{stem}.mtl"), &format!("{stem}.png"));
+                write_file(&output, &obj)?;
+                write_file(&output.with_extension("mtl"), &mtl)?;
+                sc.tex.write_png(&output.with_extension("png"))?;
+            } else if o.ends_with(".bf") {
+                let mut m = sc.model.clone();
+                m.name = stem.clone();
+                sc.tex.write_png(&dir.join(format!("{stem}.png")))?;
+                write_file(&output, &blockforge::import::to_bf(&m, Some(&format!("{stem}.png")), &sc.notes)?)?;
+            } else if o.ends_with(".json") {
+                let (v, notes) = blockforge::foreign::to_java(&sc.model, &format!("minecraft:block/{stem}"), false);
+                for n in &notes {
+                    eprintln!("Hinweis: {n}");
+                }
+                write_file(&output, &(serde_json::to_string_pretty(&v)? + "\n"))?;
+                sc.tex.write_png(&output.with_extension("png"))?;
+            } else if o.ends_with(".html") {
+                write_file(&output, &web::static_page(&sc.model, &validate::check(&sc.model), Some(&sc.tex)))?;
+            } else if o.ends_with(".png") {
+                let img = studio::render(&sc.model, &render::Pose::new(), &studio::Camera::named("iso").unwrap(), 512, 512, Some(&sc.tex), &studio::Opts::default());
+                std::fs::write(&output, render::encode_png(&img)?)?;
+            } else {
+                anyhow::bail!("Endung von {} unbekannt: .geo.json .bbmodel .glb .obj .bf .json .html .png", output.display());
+            }
+            if o.ends_with(".glb") || o.ends_with(".png") {
+                println!("geschrieben: {}", output.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Edit { input, out, mv, scale, rename, delete, parent, rotate, ground } => {
+            use blockforge::edit;
+            let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
+            let pair = |s: &str| -> anyhow::Result<(String, String)> {
+                s.split_once('=').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).ok_or_else(|| anyhow::anyhow!("«{s}»: erwartet a=b"))
+            };
+            for r in &rename {
+                let (a, b) = pair(r)?;
+                edit::rename_bone(&mut sc.model, &a, &b)?;
+                println!("umbenannt: {a} -> {b}");
+            }
+            for d in &delete {
+                let gone = edit::delete_bone(&mut sc.model, d)?;
+                println!("gelöscht: {}", gone.join(", "));
+            }
+            for p in &parent {
+                let (a, b) = pair(p)?;
+                edit::reparent(&mut sc.model, &a, (!b.is_empty()).then_some(b.as_str()))?;
+                println!("Eltern: {a} -> {}", if b.is_empty() { "(oberste Ebene)" } else { &b });
+            }
+            for r in &rotate {
+                let (a, b) = pair(r)?;
+                let v = parse_vec3(&b).ok_or_else(|| anyhow::anyhow!("--rotate {r}: erwartet bone=x,y,z"))?;
+                edit::set_rotation(&mut sc.model, &a, v)?;
+            }
+            if let Some(k) = scale {
+                anyhow::ensure!(k > 0.0, "--scale muss grösser als 0 sein");
+                edit::scale(&mut sc.model, k, [0.0; 3]);
+                println!("skaliert: x{k}");
+            }
+            if let Some(d) = mv {
+                let v = parse_vec3(&d).ok_or_else(|| anyhow::anyhow!("--move: erwartet dx,dy,dz"))?;
+                edit::translate(&mut sc.model, v);
+            }
+            if ground {
+                let d = edit::ground(&mut sc.model);
+                println!("auf den Boden: verschoben um {:.2},{:.2},{:.2}", d[0], d[1], d[2]);
+            }
+            let diags = validate::check(&sc.model);
+            let errors = diags.iter().filter(|d| d.level == validate::Level::Error).count();
+            println!("Prüfung: {errors} Fehler, {} Warnungen", diags.len() - errors);
+            finish(&sc, &input, &out, "edit")
+        }
+        Cmd::Optimize { input, out } => {
+            let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
+            let before: usize = sc.model.bones.iter().map(|b| b.cubes.len()).sum();
+            let r = blockforge::edit::optimize(&mut sc.model, &sc.tex);
+            println!("{} von {before} Würfeln entfernt, {} verdeckte Flächen entfernt", r.cubes_removed, r.faces_removed);
+            finish(&sc, &input, &out, "opt")
+        }
+        Cmd::Tex { input, out, hue, sat, bright, tint, tint_amount, glow_too, resize } => {
+            let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
+            let tint = match tint {
+                Some(t) => {
+                    let h = t.trim_start_matches('#');
+                    anyhow::ensure!(h.len() == 6, "--tint: erwartet #rrggbb");
+                    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16);
+                    Some([b(0)?, b(2)?, b(4)?])
+                }
+                None => None,
+            };
+            let o = blockforge::edit::ColorOpts { hue, saturation: sat, brightness: bright, tint, tint_amount, keep_glow: !glow_too };
+            let changed = hue != 0.0 || sat != 1.0 || bright != 1.0 || tint.is_some();
+            if changed {
+                let n = blockforge::edit::recolor(&mut sc.tex, &o);
+                println!("{n} Texel umgefärbt");
+            }
+            if let Some(r) = resize {
+                let (w, h) = r.split_once('x').ok_or_else(|| anyhow::anyhow!("--resize: erwartet BxH, z. B. 256x256"))?;
+                let (w, h): (u32, u32) = (w.trim().parse()?, h.trim().parse()?);
+                anyhow::ensure!(w > 0 && h > 0 && w <= 16384 && h <= 16384, "--resize: 1..16384");
+                sc.tex = blockforge::edit::resize(&sc.tex, w, h);
+                println!("Textur jetzt {w}x{h}");
+            }
+            finish(&sc, &input, &out, "tex")
         }
     }
 }

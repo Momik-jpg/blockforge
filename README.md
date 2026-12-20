@@ -1,5 +1,7 @@
 # blockforge
 
+**English:** blockforge is a headless Blockbench for AI agents and the command line. One Rust binary builds, edits, textures, animates, renders, compares and exports Minecraft models (GeckoLib entities, Bedrock geometry, Java block/item models). It reads `.bbmodel`, `.geo.json`, Java model `.json` and MagicaVoxel `.vox`, writes all of those plus glTF/OBJ, and ships an MCP server for Claude, Codex, Cursor, Gemini and VS Code. Agents: start with [AGENTS.md](AGENTS.md) and `blockforge spec`.
+
 Ein kleines Programm ohne Oberfläche, das Minecraft-Modelle für GeckoLib aus einer Textbeschreibung baut. Die Idee kommt von Sculta, aber blockforge arbeitet mit Würfeln und Bones statt mit Meshes, weil GeckoLib keine Meshes zeichnet.
 
 Stand: **Werkstatt**. blockforge ist für Blockbench, was Sculta für Blender ist: alles, was man sonst in Blockbench und seinen Add-ons macht, geht hier über Befehle, ohne Oberfläche. Modell bauen (auch Stäbe, Kugeln, Zylinder), Studio-Bilder aus jeder Richtung, Umgebungsschatten in die Textur backen, UVs neu packen (Per-Face, HD), Materialien malen, Teile zusammenbauen, spielfertig in den Mod packen, glTF/OBJ für Blender, mit einem Vorlagebild vergleichen, aus Ansichten schnitzen, MagicaVoxel importieren, Animationen spiegeln, backen und erzeugen. Alles auch als MCP-Werkzeug. Übersicht auf einen Blick: `blockforge spec`. Details in [docs/werkstatt.md](docs/werkstatt.md), Formate in [docs/formats.md](docs/formats.md).
@@ -180,6 +182,13 @@ blockforge anim gen wolf.bf --clip walk                               # Lauf/Ruh
 | `carve` | Visual Hull aus 2–6 Ansichten, Farben aus der passenden Ansicht, gierige Würfel | Bild-zu-Modell-Add-ons |
 | `vox` | MagicaVoxel `.vox` zu Würfeln mit Textur | MagicaVoxel-Import |
 | `anim` | `mirror` (links/rechts, auch `_vr/_hl`), `bake` (feste Bildrate), `speed`, `gen idle|walk|fly` | Animator-Werkzeuge |
+| `java` | Java-Edition-Block/Item-Modell mit Anzeige-Einstellungen (Hand, GUI, Boden), direkt in `assets/<modid>/models/…` | Export Java Block/Item |
+| `convert` | Umwandeln nach Endung: `.geo.json .bbmodel .glb .obj .bf .json .html .png` | „Exportieren als …“ |
+| `edit` | verschieben, skalieren, Bones umbenennen, löschen, neu einhängen, Ruhedrehung, auf den Boden stellen | Verschieben-/Skalieren-Werkzeuge, Outliner |
+| `optimize` | verdeckte Würfel und Flächen entfernen, nur wo nichts animiert wird oder alles zusammen bewegt | Optimize-Plugin |
+| `tex` | Farbvarianten (Farbton, Sättigung, Helligkeit, Tönung; Glühen bleibt) und Auflösung ändern | Textur anpassen, Resize |
+
+**Eingaben:** Alle Befehle lesen `.bf`, `.geo.json`, Blockbench-Projekte `.bbmodel` (jedes Format, eingebettete Texturen und Animationen) und Java-Block/Item-Modelle (`parent`-Kette und Texturen werden im `assets`-Ordner gefunden). Geprüft mit Amboss, Glocke, Braustand, Lagerfeuer, Kessel, Komposter, Schleifstein, Trichter, Laterne, Lesepult, Treppe und Steinsäge aus Minecraft 26.4.1.
 
 Neue Formen in `.bf` (werden beim Bauen in normale Würfel zerlegt, GeckoLib-tauglich):
 
@@ -230,11 +239,13 @@ Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --an
 | `preview` | PNG-Bild mit Textur, Testmuster oder Farben, Pose oder Animationszeit, plus Prüfergebnis. Dazu `focus` (Nahansicht eines Bones), `frames` (Filmstreifen einer Animation) und `compare_file`/`compare_source` (Vorher-nachher) |
 | `build` | Schreibt `.geo.json`, `.animation.json` und die Textur, auch direkt in einen Mod-Ordner |
 | `spec` | Kurzreferenz aller Werkstatt-Befehle |
-| `werkstatt` | Führt `render`, `bake-ao`, `repack`, `paint`, `merge`, `pack`, `gltf`, `obj`, `compare`, `carve`, `vox` oder `anim` aus (Argumente wie auf der Kommandozeile; bei `render -o x.png` kommt das Bild zurück) |
+| `werkstatt` | Führt `render`, `bake-ao`, `repack`, `paint`, `merge`, `pack`, `gltf`, `obj`, `compare`, `carve`, `vox`, `anim`, `java`, `convert`, `edit`, `optimize`, `tex`, `import`, `web` oder `bbmodel` aus (Argumente wie auf der Kommandozeile; bei `render -o x.png` kommt das Bild zurück) |
 
 **Für KIs gemacht:** Fehler und Warnungen nennen Code, Zeile und Abhilfe. Bei vertippten Namen von Bones, Würfeln, Animationen, Befehlen oder Optionen schlägt blockforge den richtigen Namen vor («Meintest du «head»?»). Die Bildlegende von `preview` beschreibt, was wo zu sehen ist.
 
 **Sicherheit:** Der Server liest und schreibt nur innerhalb von `--root` (Standard: aktueller Ordner). Pfade ausserhalb werden abgelehnt, auch über Symlinks und über `texture … file …` in einem Modell. Er sendet nichts ins Internet.
+
+Einrichtung für Claude Desktop, Codex, Cursor, Gemini CLI und VS Code: [docs/ki-einrichten.md](docs/ki-einrichten.md).
 
 In Claude Code einbinden (einmalig, gilt dann in allen Projekten):
 

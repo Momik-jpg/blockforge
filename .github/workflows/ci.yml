@@ -11,7 +11,7 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -32,6 +32,17 @@ jobs:
             echo "$f: $(echo "$out" | tail -1)"
             echo "$out" | tail -1 | grep -q "^0 Fehler, 0 Warnungen" || { echo "$out"; exit 1; }
           done
+      - name: Werkstatt-Befehle laufen
+        shell: bash
+        run: |
+          B=./target/debug/blockforge
+          mkdir -p ci_out
+          $B render examples/werkstatt_demo.bf --view sheet --aa 2 -o ci_out/demo.png
+          $B paint examples/werkstatt_demo.bf --repack 4 --mat "*=scales" --mat "bein_*=stone" --ao .5 -o ci_out --name demo
+          $B convert ci_out/demo.geo.json ci_out/demo.bbmodel
+          $B convert ci_out/demo.bbmodel ci_out/demo.glb
+          $B java ci_out/demo.geo.json -o ci_out/demo_block.json
+          $B optimize ci_out/demo.geo.json -o ci_out --name demo_opt
 
   audit:
     runs-on: ubuntu-latest

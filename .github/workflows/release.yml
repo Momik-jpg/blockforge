@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            file: blockforge
+            asset: blockforge-linux-x86_64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            file: blockforge.exe
+            asset: blockforge-windows-x86_64.exe
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            file: blockforge
+            asset: blockforge-macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - name: Datei umbenennen
+        shell: bash
+        run: cp target/${{ matrix.target }}/release/${{ matrix.file }} ${{ matrix.asset }}
+      - name: An das Release hängen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Fertige Programme für Windows, Linux und macOS."
+          gh release upload "$GITHUB_REF_NAME" ${{ matrix.asset }} --clobber

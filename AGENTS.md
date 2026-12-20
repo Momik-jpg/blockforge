@@ -22,7 +22,7 @@ Rust-CLI, die GeckoLib-Modelle (Minecraft) aus `.bf`-Textdateien baut. Lizenz: P
 3. Ansehen: zuerst das Blatt, dann gezielt `--focus` für Details, `--frames` für Animationen, `--compare` gegen die letzte Fassung (alte Fassung vorher sichern, z. B. mit `git show HEAD:<datei> > alt.bf`).
 4. Erst bauen, wenn `check --profile umr` 0 Fehler und 0 Warnungen meldet.
 
-Über MCP (`blockforge mcp --root <ordner>`) gibt es dieselben Schritte als Werkzeuge: `syntax` (mit `topic` nur ein Kapitel), `template`, `check`, `info`, `preview`, `build`.
+Über MCP (`blockforge mcp --root <ordner>`) gibt es dieselben Schritte als Werkzeuge: `syntax` (mit `topic` nur ein Kapitel), `template`, `check`, `info`, `preview`, `build`, dazu `spec` und `werkstatt` für alle weiteren Befehle (siehe unten).
 
 ## Koordinaten
 
@@ -40,3 +40,60 @@ Blockbench-Editorraum: Pixel, Y oben, vorne = -z, rechte Seite des Mobs = +x. Se
 Worktree `C:\Users\Andrin\Desktop\Projekte\UMR\slime\.worktrees\blockforge-test` (Branch `test/blockforge-test-mob`):
 `blockforge build <mob>.bf --assets <worktree>\src\main\resources --modid usless_mobs`, dann
 `.\tools\visual_qa\run-blockbench-mob-qa.ps1 -Mob <id> -Actions 'attack,hurt'` (Screenshots in `run\screenshots`).
+
+## Werkstatt: alle Blockbench-Aufgaben per Befehl (English, for every agent)
+
+### First steps
+
+1. `blockforge spec` prints the whole `.bf` language and every command on one screen. Read it.
+2. Prefer the MCP server when your client supports MCP: `blockforge mcp --root <project folder>`.
+   Tools: `syntax`, `check`, `info`, `preview` (returns a PNG), `build`, `spec`,
+   `werkstatt` (runs any command below with CLI-style `args`; `render -o x.png` returns the image).
+3. Without MCP, call the CLI. Every command prints what it wrote; exit code 1 means errors.
+
+### Coordinate system
+
+Model pixels (16 = one block), Y up, the model's front faces -Z, the mob's right side is +X.
+Rotations in degrees, Blockbench convention, applied Z·Y·X around the pivot.
+
+### Inputs every command accepts
+
+`.bf` (blockforge text), `.geo.json` (+ `.animation.json`, texture, `_glowmask.png` found next to
+it or in the GeckoLib asset tree), Blockbench `.bbmodel` (any format; embedded textures and
+animations are read), Java Edition block/item `.json` (parents and textures resolved inside an
+`assets/` tree).
+
+### Commands
+
+| Goal | Command |
+|---|---|
+| Write a model | `.bf` file, then `check`, `build` |
+| Look at it | `render m --view sheet --aa 2`, `--cam yaw,pitch --zoom 3 --center x,y,z`, `--turntable 8`, `--anim walk --time .25` |
+| Texture | `paint m --repack 8 --mat "*=scales" --mat "head.eye*=eye" --ao .5`, `bake-ao`, `repack`, `tex --hue 120` |
+| Edit | `edit m --move/--scale/--rename a=b/--delete bone/--parent bone=p/--rotate bone=x,y,z/--ground` |
+| Clean up | `optimize m` (hidden cubes and faces, safe for animated bones) |
+| Combine parts | `merge base.geo.json part.bf --cut x0,y0,z0,x1,y1,z1 -o dir --name n` |
+| Animate | `anim gen m --clip walk`, `anim mirror m --clip walk --offset .5`, `anim bake`, `anim speed` |
+| Match a reference image | `compare m sheet.png --view front@x,y,w,h --view left@…` (IoU + diff image) |
+| Start from images | `carve front=a.png side=b.png top=c.png:rot180 --height 32` |
+| Ship | `pack m --assets <resources> --modid <id> --id <mob>`, `java m --assets … --modid …` |
+| Convert | `convert in out.(geo.json|bbmodel|glb|obj|bf|json|html|png)` |
+| Other tools | `gltf` (Blender/three.js/Godot, with bones and animations), `obj`, `vox` (MagicaVoxel), `web` (one-file 3D viewer), `serve` (live reload) |
+
+### Rules that keep results good
+
+- Render and look at every result before you report it. Use a new file name per render: image
+  viewers cache by name.
+- `check` must show 0 errors. Read warnings; most point at real problems (floating parts,
+  z-fighting, UV overlap, bones without pivot).
+- Write tool output to its own folder (`-o dir --name n`); never overwrite the user's original.
+- Put general `--mat` rules first and specific ones after: the last matching rule wins.
+- Java block models allow one rotation axis per cube within ±45°; `java` reports what it had to drop.
+- `compare`: judge the IoU with tolerance (`iou_tol`), not the strict value; reference sheets are rarely consistent between views.
+
+### Repository layout
+
+`src/` (Rust 2024, deps: anyhow, clap, png, serde_json), `examples/` (`test_mob.bf`,
+`werkstatt_demo.bf`), `templates/` (biped, quadruped, flyer, spider, slime), `docs/`
+(`formats.md`, `werkstatt.md`, `ki-einrichten.md`), `skills/blockforge/SKILL.md`.
+Build: `cargo build --release`. Tests: `cargo test --release`.

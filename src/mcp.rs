@@ -17,7 +17,9 @@ use crate::{build, texture, validate};
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const README: &str = include_str!("../README.md");
-const WERKSTATT: [&str; 12] = ["render", "bake-ao", "repack", "paint", "merge", "pack", "gltf", "obj", "compare", "carve", "vox", "anim"];
+const WERKSTATT: [&str; 20] = [
+    "render", "bake-ao", "repack", "paint", "merge", "pack", "gltf", "obj", "compare", "carve", "vox", "anim", "java", "convert", "edit", "optimize", "tex", "import", "web", "bbmodel",
+];
 
 /// syntax topics: (name, README heading it starts at)
 const TOPICS: &[(&str, &str)] = &[
@@ -43,7 +45,8 @@ Ablauf: zuerst `syntax` lesen, für einen schnellen Start eine Vorlage über `te
 dann .bf schreiben (eigene Datei-Werkzeuge oder `source`), mit `check` prüfen (Warnungen nennen Zeile und Abhilfe), \
 mit `preview` ansehen: `focus` für Details wie das Gesicht, `anim` + `frames` für ganze Bewegungen, \
 `compare_file`/`compare_source` für vorher/nachher. Am Ende `build`. Für alles Weitere (Studio-Render, AO backen, UVs neu packen, Materialien malen, \
-Teile zusammenbauen, Spielpaket, glTF/OBJ, Bildvergleich, Schnitzen aus Ansichten, .vox, Animationen spiegeln/erzeugen) \
+Teile zusammenbauen, Spielpaket, glTF/OBJ, Java-Block/Item, Umwandeln, Bearbeiten, Optimieren, Farbvarianten, \
+Bildvergleich, Schnitzen aus Ansichten, .vox, Animationen spiegeln/erzeugen; Eingaben auch .bbmodel und Java-Modelle) \
 zuerst `spec` lesen, dann `werkstatt` mit command + args aufrufen. Koordinaten wie Blockbench: Pixel, Y oben, front = -z, rechte Seite des Mobs = +x.";
 
 pub fn run(root: &Path) -> anyhow::Result<()> {
@@ -178,7 +181,7 @@ fn tools() -> Value {
         },
         {
             "name": "spec",
-            "description": "Kurze Referenz aller Werkstatt-Befehle (render, bake-ao, repack, paint, merge, pack, gltf, obj, compare, carve, vox, anim) und der Formen rod/sphere/cylinder.",
+            "description": "Kurze Referenz aller Werkstatt-Befehle (render, bake-ao, repack, paint, merge, pack, gltf, obj, compare, carve, vox, anim, java, convert, edit, optimize, tex, import, web, bbmodel) und der Formen rod/sphere/cylinder. Liest auch .bbmodel und Java-Block/Item-Modelle.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "readOnlyHint": true }
         },
@@ -495,7 +498,8 @@ fn werkstatt(root: &Path, args: &Value) -> anyhow::Result<Value> {
         if looks && !p.is_empty() {
             let full = inside(root, p)?;
             let prev = if i > 0 { list[i - 1].as_str() } else { "" };
-            if cmd == "render" && (prev == "-o" || prev == "--out") && p.ends_with(".png") {
+            let is_out = (cmd == "render" && (prev == "-o" || prev == "--out")) || (cmd == "convert" && i > 0 && !prev.starts_with('-'));
+            if is_out && p.ends_with(".png") {
                 out_png = Some(full);
             }
         }

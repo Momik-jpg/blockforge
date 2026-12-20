@@ -11,6 +11,7 @@ description: Minecraft/GeckoLib-Modelle ohne Blockbench bauen, rendern, texturie
 4. Mit Vorlage: `compare modell vorlage.png --view front@… --view left@…`; Ziel ist IoU mit Toleranz, nicht streng. Differenzbild ansehen.
 5. Textur: `paint --repack 8 --mat "*=scales" … --ao .5`. Spezifische Regeln nach den allgemeinen. Augen/Glut mit `eye`/`glow` (setzt Glowmask).
 6. Animation: `anim gen`, `anim mirror`, prüfen mit `render --anim <clip> --time t`.
+Fremde Modelle (.bbmodel, Java-Block/Item-.json, .vox) direkt als Eingabe nehmen oder mit `convert` umwandeln; `edit`, `optimize` und `tex` statt Handarbeit in Blockbench.
 7. Abgabe: `pack --assets <resources> --modid <id> --id <mob>` (Prüfung muss ok sein), `gltf` für andere Programme.
 
 Regeln: Nie ein Ergebnis zeigen, das nicht selbst gerendert und angesehen wurde. Prüfer-Warnungen lesen, Fehler beheben. Werkzeuge mit `-o ordner --name n` in einen eigenen Ordner schreiben, Original nicht überschreiben.

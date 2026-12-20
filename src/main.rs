@@ -586,10 +586,20 @@ fn write_file(path: &Path, text: &str) -> anyhow::Result<()> {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    // `run` is one big match over all commands; unoptimized builds on Windows (1 MB main-thread
+    // stack) overflow it, so it runs on a thread with a roomy stack.
+    let worker = std::thread::Builder::new().stack_size(64 << 20).spawn(|| match run(Cli::parse()) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("FEHLER {e:#}");
+            ExitCode::from(2)
+        }
+    });
+    match worker.map(|h| h.join()) {
+        Ok(Ok(code)) => code,
+        Ok(Err(_)) => ExitCode::from(101), // panic, message already printed
+        Err(e) => {
+            eprintln!("FEHLER Thread konnte nicht starten: {e}");
             ExitCode::from(2)
         }
     }

@@ -7,6 +7,7 @@ pub mod build;
 pub mod foreign;
 pub mod edit;
 pub mod geom;
+pub mod sandbox;
 pub mod scene;
 pub mod spec;
 pub mod studio;
@@ -87,8 +88,7 @@ pub fn load(path: &std::path::Path) -> anyhow::Result<Model> {
 /// Like `load`, plus the embedded texture (`.bbmodel`, Java models) and notes about anything
 /// that was simplified.
 pub fn load_any(path: &std::path::Path) -> anyhow::Result<foreign::Loaded> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| anyhow::anyhow!("{} kann nicht gelesen werden: {e}", path.display()))?;
+    let text = sandbox::read_string(path)?;
     match foreign::kind(path, &text) {
         foreign::Kind::Bf => Ok(foreign::Loaded { model: compile(&text)?, tex: None, notes: Vec::new() }),
         foreign::Kind::Geo => {

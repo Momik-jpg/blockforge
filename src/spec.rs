@@ -41,11 +41,12 @@ edit m [--move dx,dy,dz] [--scale .5] [--rename a=b] [--delete bone] [--parent b
 optimize m                                         (verdeckte Würfel/Flächen weg, bewegungssicher)
 tex m [--hue 120 --sat 1.2 --bright .9 --tint #88aaff] [--resize 256x256]   (Farbvarianten, Auflösung)
 Werkzeug-Ausgabe: -o ordner, --name n, --bf (zusätzlich .bf), --texture bild.png
-mcp [--root ordner]   (alle Befehle als MCP-Werkzeuge)
+mcp [--root ordner]   (alle Befehle als MCP-Werkzeuge; werkstatt läuft mit BLOCKFORGE_ROOT = nur dieser Ordner)
 
 ARBEITSWEISE
 1. bauen (.bf) -> 2. check -> 3. render --view viewer --unlit und sheet ansehen -> 4. compare gegen Vorlage
 5. repack + paint + bake-ao für die Textur -> 6. anim gen/mirror -> 7. optimize -> 8. pack in den Mod, gltf für Blender.
 Fremde Modelle: import x.bbmodel (-> .bf zum Weiterschreiben) oder direkt jeden Befehl darauf anwenden.
 Alle Ausgaben auf Deutsch; Fehler nennen Zeile und Abhilfe. Exit-Code 1 bei Fehlern.
+--mat "*=…" malt um leuchtende Texel herum; Knochen/Würfel ausdrücklich nennen, um sie zu ersetzen.
 "#;

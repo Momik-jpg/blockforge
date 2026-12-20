@@ -491,7 +491,7 @@ struct Imported {
 /// Loads a .geo.json and finds its animation file and texture next to it or in the usual
 /// GeckoLib folders (geo/ -> ../animations, ../textures/entity).
 fn import_files(input: &Path, anim_file: Option<PathBuf>, tex_file: Option<PathBuf>) -> anyhow::Result<Imported> {
-    let text = std::fs::read_to_string(input)?;
+    let text = blockforge::sandbox::read_string(input)?;
     let k = blockforge::foreign::kind(input, &text);
     if matches!(k, blockforge::foreign::Kind::BbModel | blockforge::foreign::Kind::Java) {
         // Blockbench project or Java model: texture is embedded/resolved, write it next to the input
@@ -525,7 +525,7 @@ fn import_files(input: &Path, anim_file: Option<PathBuf>, tex_file: Option<PathB
         ])
     });
     if let Some(p) = &anim_path {
-        let a: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p)?)?;
+        let a: serde_json::Value = serde_json::from_str(&blockforge::sandbox::read_string(p)?)?;
         notes.extend(blockforge::import::animations_from_json(&mut m, &a));
         eprintln!("Animationen aus {}", p.display());
     }
@@ -577,10 +577,10 @@ fn base_dir(input: &Path) -> &Path {
 fn write_file(path: &Path, text: &str) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
-            std::fs::create_dir_all(dir)?;
+            blockforge::sandbox::create_dir_all(dir)?;
         }
     }
-    std::fs::write(path, text)?;
+    blockforge::sandbox::write(path, text)?;
     println!("geschrieben: {}", path.display());
     Ok(())
 }
@@ -940,7 +940,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let sc = scene::load(&input, t.as_deref(), None)?;
             let bytes = blockforge::export::gltf::to_glb(&sc.model, &sc.tex, fps)?;
             let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}.glb", sc.model.name)));
-            std::fs::write(&path, bytes)?;
+            blockforge::sandbox::write(&path, bytes)?;
             println!("geschrieben: {} ({} Animationen)", path.display(), sc.model.animations.len());
             Ok(ExitCode::SUCCESS)
         }
@@ -1016,7 +1016,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             save_out(&sc, &dir, &name, out.bf)
         }
         Cmd::Vox { input, out, cell } => {
-            let g = blockforge::voxel::read_vox(&std::fs::read(&input)?, cell)?;
+            let g = blockforge::voxel::read_vox(&blockforge::sandbox::read(&input)?, cell)?;
             let stem = input.file_stem().and_then(|x| x.to_str()).unwrap_or("vox").to_string();
             let name = out.name.clone().unwrap_or(stem);
             let col = |x: usize, y: usize, z: usize, _n: [i64; 3]| g.color[g.idx(x, y, z)];
@@ -1065,10 +1065,10 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let tex_id = id.unwrap_or(tex_id);
             let (v, notes) = blockforge::foreign::to_java(&sc.model, &tex_id, item);
             if let Some(d) = json_path.parent() {
-                std::fs::create_dir_all(d)?;
+                blockforge::sandbox::create_dir_all(d)?;
             }
             if let Some(d) = png_path.parent() {
-                std::fs::create_dir_all(d)?;
+                blockforge::sandbox::create_dir_all(d)?;
             }
             write_file(&json_path, &(serde_json::to_string_pretty(&v)? + "\n"))?;
             sc.tex.write_png(&png_path)?;
@@ -1085,7 +1085,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             let o = output.to_string_lossy().to_lowercase();
             let dir = base_dir(&output).to_path_buf();
-            std::fs::create_dir_all(&dir)?;
+            blockforge::sandbox::create_dir_all(&dir)?;
             let stem = output.file_name().and_then(|f| f.to_str()).unwrap_or("modell").split('.').next().unwrap_or("modell").to_string();
             if o.ends_with(".geo.json") {
                 return save_out(&sc, &dir, &stem, false);
@@ -1093,7 +1093,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 let v = blockforge::export::bbmodel::to_json(&sc.model, &sc.tex)?;
                 write_file(&output, &serde_json::to_string(&v)?)?;
             } else if o.ends_with(".glb") {
-                std::fs::write(&output, blockforge::export::gltf::to_glb(&sc.model, &sc.tex, 24.0)?)?;
+                blockforge::sandbox::write(&output, blockforge::export::gltf::to_glb(&sc.model, &sc.tex, 24.0)?)?;
             } else if o.ends_with(".obj") {
                 let (obj, mtl) = blockforge::export::gltf::to_obj(&sc.model, &format!("{stem}.mtl"), &format!("{stem}.png"));
                 write_file(&output, &obj)?;
@@ -1115,7 +1115,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 write_file(&output, &web::static_page(&sc.model, &validate::check(&sc.model), Some(&sc.tex)))?;
             } else if o.ends_with(".png") {
                 let img = studio::render(&sc.model, &render::Pose::new(), &studio::Camera::named("iso").unwrap(), 512, 512, Some(&sc.tex), &studio::Opts::default());
-                std::fs::write(&output, render::encode_png(&img)?)?;
+                blockforge::sandbox::write(&output, render::encode_png(&img)?)?;
             } else {
                 anyhow::bail!("Endung von {} unbekannt: .geo.json .bbmodel .glb .obj .bf .json .html .png", output.display());
             }

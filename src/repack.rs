@@ -134,6 +134,10 @@ pub fn repack(m: &Model, old: &Texture, o: &RepackOpts) -> anyhow::Result<Packed
         }
     }
     // 4. resample: for every new texel find (s,t) on the face and read the old texture there
+    anyhow::ensure!(
+        (width as u64) * (height as u64) <= crate::texture::MAX_PIXELS,
+        "Atlas {width}x{height} wäre zu gross: --density kleiner wählen"
+    );
     let mut tex = Texture::new(width, height);
     let newq = geom::quads(&nm, &pose);
     let mut emit = vec![0u8; (width * height) as usize];

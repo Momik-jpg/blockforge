@@ -238,6 +238,10 @@ pub fn paint(m: &Model, tex: &mut Texture, rules: &[Rule]) -> usize {
         let world_up = q.n[1];
         let salt = (q.bone as u64) << 20 ^ (q.cube as u64) << 4;
         let mut touched = false;
+        // a wildcard rule (e.g. "*=scales") paints around glowing texels (eyes, embers) instead of
+        // over them; a rule that names the bone or cube, or glows itself, replaces them
+        let general = r.bone.contains('*') && r.cube.as_ref().is_none_or(|p| p.contains('*'));
+        let keep_glow = general && !matches!(r.preset.as_str(), "eye" | "glow");
         // a face that is fully transparent is blank (new model), not a cut-out: paint all of it
         let mut any_opaque = false;
         geom::each_texel(q, sx, sy, |tx, ty, _, _, _| {
@@ -253,6 +257,9 @@ pub fn paint(m: &Model, tex: &mut Texture, rules: &[Rule]) -> usize {
             let old_a = tex.rgba[i * 4 + 3];
             if old_a == 0 && any_opaque {
                 return; // keep cut-outs (jagged membrane edges etc.)
+            }
+            if keep_glow && tex.emit.get(i).is_some_and(|e| *e != 0) {
+                return;
             }
             // cube-space point on the face
             let lp = [0, 1, 2].map(|k| q.local[0][k] + s * (q.local[1][k] - q.local[0][k]) + t * (q.local[3][k] - q.local[0][k]));

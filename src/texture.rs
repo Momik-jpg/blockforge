@@ -11,6 +11,9 @@ use std::path::Path;
 
 use crate::model::{Cube, Face, Model, Rgb, Uv};
 
+/// Largest texture or image blockforge creates or reads: 16384 x 16384 pixels.
+pub const MAX_PIXELS: u64 = 1 << 28;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
     pub w: u32,
@@ -22,7 +25,8 @@ pub struct Texture {
 
 impl Texture {
     pub fn new(w: u32, h: u32) -> Texture {
-        Texture { w, h, rgba: vec![0; (w * h * 4) as usize], emit: Vec::new() }
+        assert!((w as u64) * (h as u64) <= MAX_PIXELS, "Textur {w}x{h} zu gross");
+        Texture { w, h, rgba: vec![0; w as usize * h as usize * 4], emit: Vec::new() }
     }
 
     pub fn get(&self, x: i64, y: i64) -> [u8; 4] {
@@ -58,11 +62,12 @@ impl Texture {
     }
 
     pub fn write_png(&self, path: &Path) -> anyhow::Result<()> {
-        std::fs::write(path, encode_png(self)?)?;
+        crate::sandbox::write(path, encode_png(self)?)?;
         Ok(())
     }
 
     pub fn load_png(path: &Path) -> anyhow::Result<Texture> {
+        crate::sandbox::check(path)?;
         let bytes = std::fs::read(path)
             .map_err(|e| anyhow::anyhow!("Textur {} kann nicht geöffnet werden: {e}", path.display()))?;
         Texture::from_png(&bytes)
@@ -73,6 +78,12 @@ impl Texture {
         let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
         dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = dec.read_info()?;
+        let (w0, h0) = (reader.info().width, reader.info().height);
+        anyhow::ensure!(
+            (w0 as u64) * (h0 as u64) <= MAX_PIXELS,
+            "Bild {w0}x{h0} ist zu gross (höchstens {} Megapixel)",
+            MAX_PIXELS >> 20
+        );
         let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
         let info = reader.next_frame(&mut buf)?;
         let (w, h) = (info.width, info.height);

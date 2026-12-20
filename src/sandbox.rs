@@ -1,0 +1,101 @@
+//! Optional file sandbox. When a root is set (the MCP server sets `BLOCKFORGE_ROOT` for the
+//! commands it runs through `werkstatt`), every file blockforge reads or writes must lie inside
+//! it, also via symlinks, linked textures, Java parent models or `..` in a path.
+//! Without a root nothing is restricted (normal command-line use).
+
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+
+static ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+/// Environment variable that switches the sandbox on.
+pub const ENV: &str = "BLOCKFORGE_ROOT";
+
+fn root() -> Option<&'static PathBuf> {
+    ROOT.get_or_init(|| {
+        std::env::var_os(ENV).filter(|v| !v.is_empty()).map(|v| {
+            let p = PathBuf::from(v);
+            std::fs::canonicalize(&p).unwrap_or(p)
+        })
+    })
+    .as_ref()
+}
+
+/// Lexically resolves `.` and `..` (works for paths that don't exist yet).
+pub fn normalize(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// The real location of a path with all symlinks resolved; for a file that does not exist yet,
+/// its nearest existing folder is resolved and the rest appended.
+pub fn real_path(p: &Path) -> PathBuf {
+    let mut existing = p.to_path_buf();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        match (existing.file_name().map(|n| n.to_os_string()), existing.parent()) {
+            (Some(n), Some(parent)) => {
+                rest.push(n);
+                existing = parent.to_path_buf();
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+    let mut out = std::fs::canonicalize(&existing).unwrap_or(existing);
+    for n in rest.iter().rev() {
+        out.push(n);
+    }
+    out
+}
+
+/// Is `f` equal to or below `r`? Case-insensitive and slash-agnostic (Windows).
+pub fn within(f: &Path, r: &Path) -> bool {
+    let lower = |x: &Path| x.to_string_lossy().to_lowercase().replace('/', "\\");
+    let (f, r) = (lower(f), lower(r));
+    f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\')))
+}
+
+/// Refuses a path outside the sandbox root (if one is set).
+pub fn check(p: &Path) -> anyhow::Result<()> {
+    let Some(r) = root() else { return Ok(()) };
+    let abs = normalize(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
+    if within(&abs, r) && within(&real_path(&abs), r) {
+        Ok(())
+    } else {
+        anyhow::bail!("Pfad {} liegt ausserhalb des erlaubten Ordners {}", p.display(), r.display())
+    }
+}
+
+pub fn read(p: &Path) -> anyhow::Result<Vec<u8>> {
+    check(p)?;
+    std::fs::read(p).map_err(|e| anyhow::anyhow!("{} kann nicht gelesen werden: {e}", p.display()))
+}
+
+pub fn read_string(p: &Path) -> anyhow::Result<String> {
+    check(p)?;
+    std::fs::read_to_string(p).map_err(|e| anyhow::anyhow!("{} kann nicht gelesen werden: {e}", p.display()))
+}
+
+/// Writes a file, creating missing folders.
+pub fn write(p: &Path, bytes: impl AsRef<[u8]>) -> anyhow::Result<()> {
+    check(p)?;
+    if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(p, bytes).map_err(|e| anyhow::anyhow!("{} kann nicht geschrieben werden: {e}", p.display()))
+}
+
+pub fn create_dir_all(p: &Path) -> anyhow::Result<()> {
+    check(p)?;
+    std::fs::create_dir_all(p)?;
+    Ok(())
+}

@@ -490,9 +490,11 @@ fn werkstatt(root: &Path, args: &Value) -> anyhow::Result<Value> {
         if a.starts_with('-') && !a.starts_with("--") && a.len() > 2 && a[1..].parse::<f64>().is_ok() {
             continue; // negative number
         }
-        if a.starts_with('-') {
-            continue;
-        }
+        let a = match a.split_once('=') {
+            Some((flag, v)) if flag.starts_with("--") => v,
+            _ if a.starts_with('-') => continue,
+            _ => a.as_str(),
+        };
         let p = path_part(a);
         let looks = p.contains('/') || p.contains('\\') || p.contains("..") || Path::new(p).is_absolute() || Path::new(p).extension().is_some_and(|e| { let e = e.to_string_lossy(); e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()) && e.chars().any(|c| c.is_ascii_alphabetic()) });
         if looks && !p.is_empty() {
@@ -505,7 +507,14 @@ fn werkstatt(root: &Path, args: &Value) -> anyhow::Result<Value> {
         }
     }
     let exe = std::env::current_exe()?;
-    let res = std::process::Command::new(exe).arg(cmd).args(&list).current_dir(root).output()?;
+        // the child enforces the same root for every file it touches (linked textures, parents, …)
+    let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let res = std::process::Command::new(exe)
+        .arg(cmd)
+        .args(&list)
+        .current_dir(root)
+        .env(crate::sandbox::ENV, &real_root)
+        .output()?;
     let mut s = String::from_utf8_lossy(&res.stdout).into_owned();
     let e = String::from_utf8_lossy(&res.stderr);
     if !e.trim().is_empty() {

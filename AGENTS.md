@@ -80,6 +80,13 @@ animations are read), Java Edition block/item `.json` (parents and textures reso
 | Convert | `convert in out.(geo.json|bbmodel|glb|obj|bf|json|html|png)` |
 | Other tools | `gltf` (Blender/three.js/Godot, with bones and animations), `obj`, `vox` (MagicaVoxel), `web` (one-file 3D viewer), `serve` (live reload) |
 
+### Safety and limits
+
+- `BLOCKFORGE_ROOT=<dir>` confines every read and write to that folder (linked textures, Java parents,
+  `..`, symlinks included). The MCP server sets it to its `--root` for every `werkstatt` call.
+- Size limits: images 16384², voxel grids 64 M cells, internal render 8192 px a side, sheets 64 MP.
+- `--mat "*=…"` paints around glowing texels (eyes, embers); name the bone/cube to replace them.
+
 ### Rules that keep results good
 
 - Render and look at every result before you report it. Use a new file name per render: image

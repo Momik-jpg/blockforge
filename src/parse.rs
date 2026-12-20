@@ -870,7 +870,11 @@ fn parse_shape(t: &mut Toks, kw: &str) -> Result<Vec<CubeStmt>, BfError> {
                 }
                 return Ok(out);
             }
-            let layers = ((2.0 * r) / step).round().max(1.0) as usize;
+            let layers = ((2.0 * r) / step).round().max(1.0);
+            if layers > 256.0 {
+                return err(line, format!("sphere: {layers} Schichten sind zu viele (höchstens 256), step grösser wählen"));
+            }
+            let layers = layers as usize;
             let h = 2.0 * r / layers as f64;
             for i in 0..layers {
                 let ymid = -r + (i as f64 + 0.5) * h;

@@ -39,3 +39,18 @@ Grenzen: `carve` liefert eine Visual Hull; dünne, schräge Flächen (Flughäute
 ## Glowmask
 
 `<name>_glowmask.png` neben der Textur wird beim Laden gelesen, beim Malen (`eye`, `glow`) neu gesetzt und von `pack` und `gltf` (Emission) mitgenommen.
+
+## Sicherheit und Grenzen
+
+- **Ordner-Sandbox:** Setzt man `BLOCKFORGE_ROOT=<ordner>`, liest und schreibt blockforge nur noch
+  darin – auch über verlinkte Texturen, Java-Eltern-Modelle, `..` und Symlinks. Der MCP-Server setzt
+  die Variable für jeden `werkstatt`-Aufruf auf seinen `--root`, eine KI kommt also nicht an Dateien
+  ausserhalb des Projekts. Ohne die Variable (normale Kommandozeile) gibt es keine Einschränkung.
+- **Grössen-Grenzen** gegen Abstürze und Speicherfresser: Bilder/Texturen höchstens 16384 x 16384
+  (wird schon im PNG-Kopf geprüft), Voxel-Gitter (`carve`, `vox`) höchstens 64 Mio. Zellen,
+  `.vox` höchstens 2048 je Achse, Render intern höchstens 8192 px je Seite (`--aa` wird sonst
+  verkleinert), Bilderbögen höchstens 64 Megapixel, `sphere … step` höchstens 256 Schichten.
+  Kaputte `.vox`-Dateien geben eine Fehlermeldung statt eines Absturzes.
+- **paint und Glühen:** Eine Platzhalter-Regel wie `--mat "*=scales"` malt um leuchtende Texel
+  (Augen, Glut) herum. Wer sie ersetzen will, nennt den Knochen oder Würfel ausdrücklich
+  (`--mat "kopf.auge*=scales"`) oder nimmt die Vorlagen `eye`/`glow`.

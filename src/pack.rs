@@ -101,14 +101,14 @@ pub fn pack(s: &Scene, o: &PackOpts) -> anyhow::Result<PackReport> {
     let tex_dir = base.join("textures").join("entity");
     let mut written = Vec::new();
     for d in [&geo_dir, &anim_dir, &tex_dir] {
-        std::fs::create_dir_all(d)?;
+        crate::sandbox::create_dir_all(d)?;
     }
     let geo = geo_dir.join(format!("{}.geo.json", o.id));
-    std::fs::write(&geo, crate::export::geo::pretty(&crate::export::geo::to_json(&sc.model)))?;
+    crate::sandbox::write(&geo, crate::export::geo::pretty(&crate::export::geo::to_json(&sc.model)))?;
     written.push(geo);
     if !sc.model.animations.is_empty() {
         let a = anim_dir.join(format!("{}.animation.json", o.id));
-        std::fs::write(&a, crate::export::geo::pretty(&crate::anim::to_json(&sc.model)))?;
+        crate::sandbox::write(&a, crate::export::geo::pretty(&crate::anim::to_json(&sc.model)))?;
         written.push(a);
     }
     let t = tex_dir.join(format!("{}.png", o.id));

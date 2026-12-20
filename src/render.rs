@@ -668,7 +668,7 @@ pub fn encode_png(img: &Image) -> anyhow::Result<Vec<u8>> {
 }
 
 pub fn write_png(img: &Image, path: &std::path::Path) -> anyhow::Result<()> {
-    std::fs::write(path, encode_png(img)?)?;
+    crate::sandbox::write(path, encode_png(img)?)?;
     Ok(())
 }
 

@@ -482,7 +482,7 @@ fn java_chain(path: &Path, notes: &mut Vec<String>) -> anyhow::Result<(Vec<Value
         if depth > 16 {
             break;
         }
-        let v: Value = serde_json::from_str(&std::fs::read_to_string(&p)?)?;
+        let v: Value = serde_json::from_str(&crate::sandbox::read_string(&p)?)?;
         for (k, t) in v["textures"].as_object().into_iter().flatten() {
             textures.entry(k.clone()).or_insert(t.clone());
         }

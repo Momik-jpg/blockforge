@@ -226,6 +226,9 @@ pub fn to_model(g: &Grid, name: &str, face_color: &dyn Fn(usize, usize, usize, [
     (model, tex)
 }
 
+/// Upper bound for voxel grids (carve, vox): 64 million cells.
+pub const MAX_CELLS: usize = 64 << 20;
+
 /// MagicaVoxel `.vox` (first model). MagicaVoxel z is up: x -> x, z -> y, y -> z (front = -y).
 pub fn read_vox(bytes: &[u8], cell: f64) -> anyhow::Result<Grid> {
     anyhow::ensure!(bytes.len() > 8 && &bytes[0..4] == b"VOX ", "keine MagicaVoxel-Datei (Kopf «VOX » fehlt)");
@@ -244,15 +247,20 @@ pub fn read_vox(bytes: &[u8], cell: f64) -> anyhow::Result<Grid> {
                 o = body + n; // children follow directly
                 continue;
             }
-            b"SIZE" if size.is_none() => size = Some((rd(body), rd(body + 4), rd(body + 8))),
+            b"SIZE" if size.is_none() => {
+                anyhow::ensure!(n >= 12, ".vox: SIZE zu kurz");
+                size = Some((rd(body), rd(body + 4), rd(body + 8)));
+            }
             b"XYZI" if voxels.is_empty() => {
+                anyhow::ensure!(n >= 4, ".vox: XYZI zu kurz");
                 let k = rd(body);
+                anyhow::ensure!(k <= (n - 4) / 4, ".vox: XYZI nennt {k} Voxel, enthält aber weniger");
                 for i in 0..k {
                     let p = body + 4 + i * 4;
                     voxels.push([bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]]);
                 }
             }
-            b"RGBA" => {
+            b"RGBA" if n >= 1020 => {
                 let mut pal = vec![[0u8; 4]; 256];
                 for i in 0..255 {
                     let p = body + i * 4;
@@ -265,10 +273,15 @@ pub fn read_vox(bytes: &[u8], cell: f64) -> anyhow::Result<Grid> {
         o = body + n; // children (scene graph) are walked as siblings
     }
     let (sx, sy, sz) = size.ok_or_else(|| anyhow::anyhow!(".vox ohne SIZE"))?;
+    anyhow::ensure!(sx > 0 && sy > 0 && sz > 0 && sx <= 2048 && sy <= 2048 && sz <= 2048, ".vox: Grösse {sx}x{sy}x{sz} ausserhalb 1..2048");
+    anyhow::ensure!(sx * sy * sz <= MAX_CELLS, ".vox: {sx}x{sy}x{sz} Zellen sind zu viele (höchstens {MAX_CELLS})");
     let pal = palette.unwrap_or_else(default_palette);
     // model: x = vox x (centred), y = vox z, z = -(vox y) so MagicaVoxel's front (-y) is our front (-z)
     let mut g = Grid::new(sx, sz, sy, cell, [-(sx as f64) * cell / 2.0, 0.0, -(sy as f64) * cell / 2.0]);
     for v in voxels {
+        if v[1] as usize >= sy {
+            continue;
+        }
         let (x, y, z) = (v[0] as usize, v[2] as usize, sy - 1 - v[1] as usize);
         if x < g.nx && y < g.ny && z < g.nz {
             let i = g.idx(x, y, z);
@@ -338,6 +351,10 @@ pub fn carve(views: &[View], o: &CarveOpts, name: &str) -> anyhow::Result<(Model
     let nx = (wx / o.cell).round().max(1.0) as usize;
     let ny = (hgt / o.cell).round().max(1.0) as usize;
     let nz = (dz / o.cell).round().max(1.0) as usize;
+    anyhow::ensure!(
+        nx.saturating_mul(ny).saturating_mul(nz) <= MAX_CELLS,
+        "Gitter {nx}x{ny}x{nz} ist zu gross (höchstens {MAX_CELLS} Zellen): --cell grösser oder --height kleiner wählen"
+    );
     let mut g = Grid::new(nx, ny, nz, o.cell, [-(nx as f64) * o.cell / 2.0, 0.0, -(nz as f64) * o.cell / 2.0]);
     log.push(format!("Gitter {nx}x{ny}x{nz} Zellen à {} px (Modell {:.1} x {:.1} x {:.1})", o.cell, wx, hgt, dz));
     // projection of a model point into each view's crop, fitted per axis to the silhouette box

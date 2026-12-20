@@ -132,7 +132,8 @@ const PALETTE: [[u8; 3]; 8] = [
 
 /// Renders one image of `w` x `h` pixels.
 pub fn render(m: &Model, pose: &Pose, cam: &Camera, w: u32, h: u32, tex: Option<&Texture>, o: &Opts) -> Image {
-    let aa = o.aa.clamp(1, 4);
+    // supersampling never grows the internal buffer past 8192 px a side
+    let aa = o.aa.clamp(1, 4).min((8192 / w.max(h).max(1)).max(1));
     let (sw, sh) = (w * aa, h * aa);
     let (f, r, u) = cam.basis();
     let quads = geom::quads(m, pose);
@@ -360,6 +361,9 @@ fn downsample(rgba: Vec<u8>, bone: Vec<u16>, sw: u32, sh: u32, aa: u32, transpar
 pub fn sheet(m: &Model, pose: &Pose, cams: &[Camera], tile: u32, cols: u32, tex: Option<&Texture>, o: &Opts) -> Image {
     let cols = cols.max(1).min(cams.len().max(1) as u32);
     let rows = (cams.len() as u32).div_ceil(cols);
+    // a sheet stays below 64 megapixels: big tiles shrink when there are many of them
+    let max_tile = (((1u64 << 26) / (cols as u64 * rows.max(1) as u64)) as f64).sqrt() as u32;
+    let tile = tile.min(max_tile.max(16));
     let sc = o.scale.unwrap_or_else(|| cams.iter().map(|c| fit_scale(m, pose, &Camera { center: None, ..c.clone() }, tile)).fold(f64::MAX, f64::min));
     let (w, h) = (tile * cols, tile * rows);
     let mut out = Image { w, h, rgb: vec![0; (w * h * 3) as usize], bone: vec![0; (w * h) as usize], alpha: None };

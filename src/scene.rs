@@ -98,7 +98,7 @@ pub fn load(path: &Path, tex_override: Option<&Path>, anim_override: Option<&Pat
     let dir = path.parent().unwrap_or(Path::new("."));
     if is_json {
         if let Some(a) = anim_override.map(Path::to_path_buf).or_else(|| find_animation(path)) {
-            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&a)?)?;
+            let v: serde_json::Value = serde_json::from_str(&crate::sandbox::read_string(&a)?)?;
             notes.extend(crate::import::animations_from_json(&mut model, &v));
         }
     }
@@ -124,16 +124,16 @@ pub fn load(path: &Path, tex_override: Option<&Path>, anim_override: Option<&Pat
 
 /// Writes `<dir>/<name>.geo.json`, `.animation.json` (if any), `.png` and `_glowmask.png` (if anything glows).
 pub fn save(s: &Scene, dir: &Path, name: &str) -> anyhow::Result<Vec<PathBuf>> {
-    std::fs::create_dir_all(dir)?;
+    crate::sandbox::create_dir_all(dir)?;
     let mut m = s.model.clone();
     m.name = name.to_string();
     let mut out = Vec::new();
     let geo = dir.join(format!("{name}.geo.json"));
-    std::fs::write(&geo, crate::export::geo::pretty(&crate::export::geo::to_json(&m)))?;
+    crate::sandbox::write(&geo, crate::export::geo::pretty(&crate::export::geo::to_json(&m)))?;
     out.push(geo);
     if !m.animations.is_empty() {
         let a = dir.join(format!("{name}.animation.json"));
-        std::fs::write(&a, crate::export::geo::pretty(&crate::anim::to_json(&m)))?;
+        crate::sandbox::write(&a, crate::export::geo::pretty(&crate::anim::to_json(&m)))?;
         out.push(a);
     }
     let t = dir.join(format!("{name}.png"));

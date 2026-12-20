@@ -7,11 +7,12 @@
 //! Nothing is sent anywhere; the server only reads and writes local files.
 
 use std::io::{BufRead, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
 use crate::model::Model;
+use crate::sandbox::{normalize, real_path, within};
 use crate::render::{self, BonePose, Pose};
 use crate::{build, texture, validate};
 
@@ -224,30 +225,10 @@ fn call(root: &Path, name: &str, args: &Value) -> Value {
     }
 }
 
-/// Lexically resolves `.` and `..` (works for paths that don't exist yet).
-fn normalize(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
-        match c {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
 /// Resolves a user path against `root` and refuses anything outside it.
 fn inside(root: &Path, p: &str) -> anyhow::Result<PathBuf> {
     let raw = Path::new(p);
     let full = normalize(&if raw.is_absolute() { raw.to_path_buf() } else { root.join(raw) });
-    let lower = |x: &Path| x.to_string_lossy().to_lowercase().replace('/', "\\");
-    let within = |f: &Path, r: &Path| {
-        let (f, r) = (lower(f), lower(r));
-        f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\')))
-    };
     // second check on the real location, so a symlink inside the folder cannot lead out of it
     let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     if within(&full, root) && within(&real_path(&full), &real_root) {
@@ -255,27 +236,6 @@ fn inside(root: &Path, p: &str) -> anyhow::Result<PathBuf> {
     } else {
         anyhow::bail!("Pfad {} liegt ausserhalb des erlaubten Ordners {}", full.display(), root.display())
     }
-}
-
-/// The real location of a path with all symlinks resolved; for a file that does not exist yet,
-/// its nearest existing folder is resolved and the rest appended.
-fn real_path(p: &Path) -> PathBuf {
-    let mut existing = p.to_path_buf();
-    let mut rest = Vec::new();
-    while !existing.exists() {
-        match (existing.file_name().map(|n| n.to_os_string()), existing.parent()) {
-            (Some(n), Some(parent)) => {
-                rest.push(n);
-                existing = parent.to_path_buf();
-            }
-            _ => return p.to_path_buf(),
-        }
-    }
-    let mut out = std::fs::canonicalize(&existing).unwrap_or(existing);
-    for n in rest.iter().rev() {
-        out.push(n);
-    }
-    out
 }
 
 /// A `texture … file …` must not reach outside the folder either.

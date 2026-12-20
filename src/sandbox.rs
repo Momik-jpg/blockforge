@@ -59,7 +59,11 @@ pub fn real_path(p: &Path) -> PathBuf {
 
 /// Is `f` equal to or below `r`? Case-insensitive and slash-agnostic (Windows).
 pub fn within(f: &Path, r: &Path) -> bool {
-    let lower = |x: &Path| x.to_string_lossy().to_lowercase().replace('/', "\\");
+    // Windows: canonicalize returns verbatim paths (\\?\C:\…), absolute() plain ones (C:\…)
+    let lower = |x: &Path| {
+        let s = x.to_string_lossy().to_lowercase().replace('/', "\\");
+        s.strip_prefix("\\\\?\\unc\\").map(|r| format!("\\\\{r}")).or_else(|| s.strip_prefix("\\\\?\\").map(String::from)).unwrap_or(s)
+    };
     let (f, r) = (lower(f), lower(r));
     f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\')))
 }
@@ -98,4 +102,18 @@ pub fn create_dir_all(p: &Path) -> anyhow::Result<()> {
     check(p)?;
     std::fs::create_dir_all(p)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn within_handles_windows_forms() {
+        assert!(within(Path::new(r"C:\Proj\a.bf"), Path::new(r"\\?\C:\proj")));
+        assert!(within(Path::new("C:/proj/sub/x.png"), Path::new(r"c:\Proj\")));
+        assert!(!within(Path::new(r"C:\projekt2\x.bf"), Path::new(r"C:\proj")));
+        assert!(within(Path::new(r"\\srv\share\m.bf"), Path::new(r"\\?\UNC\srv\share")));
+        assert_eq!(normalize(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
+    }
 }

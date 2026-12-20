@@ -799,13 +799,14 @@ const INSET: f64 = 0.05;
 /// Shape generators (Blockbench "shape generator" plugins), expanded into plain cubes:
 /// - `rod <name> from x y z to x y z [thick t] [color #rgb] [inflate f]`: one cube from A to B,
 ///   rotated to point along the line (e.g. bones, spikes, wing fingers)
-/// - `sphere <name> at cx cy cz radius r [step s] [color …]`: octagonal slabs every `step` pixels
+/// - `sphere <name> at cx cy cz radius r [step s] [color …]`: without step a smooth rounded gem
+///   (middle octagon + two smaller caps, 9 cubes); with step octagonal slabs every `step` pixels
 /// - `cylinder <name> at x y z radius r height h [axis x|y|z] [color …]`: octagonal prism, `at` = centre of the base
 fn parse_shape(t: &mut Toks, kw: &str) -> Result<Vec<CubeStmt>, BfError> {
     let line = t.line;
     let n = name(t, "Name")?;
     let (mut a, mut b, mut at) = (None, None, None);
-    let (mut thick, mut radius, mut height, mut step, mut axis) = (1.0, None, None, 1.0, 1usize);
+    let (mut thick, mut radius, mut height, mut step, mut axis) = (1.0, None, None, 0.0, 1usize);
     let (mut color, mut inflate) = (None, 0.0);
     while let Some(k) = t.next() {
         match k {
@@ -850,6 +851,25 @@ fn parse_shape(t: &mut Toks, kw: &str) -> Result<Vec<CubeStmt>, BfError> {
         }
         "sphere" => {
             let (Some(c), Some(r)) = (at, radius) else { return err(line, "sphere braucht at x y z radius r") };
+            if step <= 0.0 {
+                // rounded gem: full octagon in the middle, narrower octagons as caps
+                let mid = 0.58 * r;
+                let slabs = [(-mid, mid, r), (mid, r, 0.72 * r), (-r, -mid, 0.72 * r)];
+                for (i, (y0, y1, rho)) in slabs.into_iter().enumerate() {
+                    for (k, (ha, hb)) in OCTA.iter().enumerate() {
+                        let (wx, wz) = (2.0 * rho * ha, 2.0 * rho * hb);
+                        let e = INSET * k as f64;
+                        out.push(shape_cube(
+                            format!("{n}_{i}_{k}"),
+                            [c[0] - wx / 2.0, c[1] + y0 + e, c[2] - wz / 2.0],
+                            [round6(wx), round6(y1 - y0 - 2.0 * e), round6(wz)],
+                            color,
+                            inflate,
+                        ));
+                    }
+                }
+                return Ok(out);
+            }
             let layers = ((2.0 * r) / step).round().max(1.0) as usize;
             let h = 2.0 * r / layers as f64;
             for i in 0..layers {

@@ -39,7 +39,7 @@ impl Texture {
         self.emit[(y as usize) * self.w as usize + x as usize] > 0
     }
 
-    fn set_emit(&mut self, x: i64, y: i64) {
+    pub fn set_emit(&mut self, x: i64, y: i64) {
         if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
             return;
         }
@@ -49,7 +49,7 @@ impl Texture {
         self.emit[(y as usize) * self.w as usize + x as usize] = 1;
     }
 
-    fn set(&mut self, x: i64, y: i64, c: [u8; 4]) {
+    pub fn set(&mut self, x: i64, y: i64, c: [u8; 4]) {
         if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
             return;
         }
@@ -106,7 +106,7 @@ fn norm_rect(r: [f64; 4]) -> [i64; 4] {
 }
 
 /// u/v axes per face (same orientation rules as box UV)
-fn axes(face: Face) -> ((usize, bool), (usize, bool)) {
+pub fn axes(face: Face) -> ((usize, bool), (usize, bool)) {
     match face {
         Face::PosX => ((2, false), (1, false)),
         Face::NegZ => ((0, false), (1, false)),

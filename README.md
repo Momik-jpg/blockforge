@@ -2,6 +2,8 @@
 
 Ein kleines Programm ohne Oberfläche, das Minecraft-Modelle für GeckoLib aus einer Textbeschreibung baut. Die Idee kommt von Sculta, aber blockforge arbeitet mit Würfeln und Bones statt mit Meshes, weil GeckoLib keine Meshes zeichnet.
 
+Stand: **Werkstatt**. blockforge ist für Blockbench, was Sculta für Blender ist: alles, was man sonst in Blockbench und seinen Add-ons macht, geht hier über Befehle, ohne Oberfläche. Modell bauen (auch Stäbe, Kugeln, Zylinder), Studio-Bilder aus jeder Richtung, Umgebungsschatten in die Textur backen, UVs neu packen (Per-Face, HD), Materialien malen, Teile zusammenbauen, spielfertig in den Mod packen, glTF/OBJ für Blender, mit einem Vorlagebild vergleichen, aus Ansichten schnitzen, MagicaVoxel importieren, Animationen spiegeln, backen und erzeugen. Alles auch als MCP-Werkzeug. Übersicht auf einen Blick: `blockforge spec`. Details in [docs/werkstatt.md](docs/werkstatt.md), Formate in [docs/formats.md](docs/formats.md).
+
 Erstellt von **Andrin Maag (Momik)** – [github.com/Momik-jpg](https://github.com/Momik-jpg).
 
 blockforge kann: Modelle und Bones, Animationen, Texturen mit Fell und Leuchtmaske, Vorschaubilder, eine Live-Ansicht im Browser, Export nach `.geo.json`, `.animation.json` und `.bbmodel`, Import bestehender Modelle, automatische Prüfungen und einen MCP-Server für KI-Assistenten. Formatdetails stehen in [docs/formats.md](docs/formats.md).
@@ -34,13 +36,14 @@ cargo build --release
 - `--target gl4` (Standard) schreibt nach `assets/<modid>/geo/`, `--target gl5` nach `assets/<modid>/geckolib/models/`.
 - `check` prüft eine `.bf` oder eine bestehende `.geo.json`. Der Exit-Code ist 1, wenn es Fehler gibt.
 - `info` zeigt den Bone-Baum, die Würfel und wie viel der Textur belegt ist.
-- `render` erzeugt ein PNG-Vorschaubild ohne Blockbench (`<modell>_preview.png`, mit Textur). Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front|side|top|iso` gibt es eine einzelne Ansicht.
+- `render` erzeugt ein PNG-Vorschaubild ohne Blockbench (`<modell>_preview.png`, mit Textur, Glowmask und Transparenz). Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front,side,back,left,top,bottom,iso,viewer` gibt es einzelne Ansichten, mit `--cam yaw,pitch` jede Richtung, mit `--zoom 3 --center x,y,z` Nahaufnahmen, mit `--turntable 8` einen Rundum-Bogen.
   - `--pose bone=x,y,z` dreht einen Bone zusätzlich, wie eine Animation (Grad, Blockbench-Werte). Beispiel: `--pose right_arm=90,0,0` hebt den Arm nach vorne, `-90` nach hinten.
   - `--flat` zeigt jeden Bone in einer eigenen Farbe statt der Textur.
   - `--focus head` ist eine Nahansicht: Die Kamera rahmt diesen Bone und alles, was daran hängt. So sind Augen, Schnauze oder Pfoten gross genug zum Beurteilen.
   - `--anim walk --frames 6` ist ein Filmstreifen: 6 gleichmässig verteilte Zeitpunkte der Animation in einem Bild, alle mit derselben Kamera. Ohne `--view` von der Seite.
   - `--compare alt.bf` zeigt eine ältere Fassung links (einzelne Ansicht) bzw. oben (Blatt, Filmstreifen) neben der aktuellen, mit derselben Kamera. Beide Fassungen werden mit dem aktuellen Texturgenerator gemalt.
   - Die drei lassen sich kombinieren, z. B. `render fuchs.bf --compare fuchs_alt.bf --focus head`.
+  - `--unlit` zeigt das Modell ohne Licht wie der Web-Viewer, `--ao .6` legt Bildschirm-Schatten in die Ecken, `--aa 2` glättet Kanten, `--transparent` gibt einen durchsichtigen Hintergrund.
 
 ## Schnellstart
 
@@ -144,6 +147,50 @@ Animationen stehen in derselben `.bf`-Datei. Die Werte sind wie in Blockbench: R
 
 `ease` gilt für den Übergang **zu** diesem Keyframe. Erlaubt sind `linear`, `step`, `catmullrom` und alle `easeIn…/easeOut…/easeInOut…` mit Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic und Bounce.
 
+## Werkstatt (Blockbench-Ersatz)
+
+Alle Werkstatt-Befehle nehmen eine `.bf` oder eine `.geo.json`. Animation, Textur und Glowmask (`<name>_glowmask.png`) werden daneben oder im GeckoLib-Ordnerbaum (`../animations`, `../textures/entity`) gefunden. Ausgabe mit `-o ordner` und `--name`, zusätzlich als `.bf` mit `--bf`.
+
+```powershell
+blockforge render drache.geo.json --view sheet --aa 2 --ao .6        # Studio-Bogen
+blockforge render drache.geo.json --cam 30,10 --zoom 3.5 --center 0,30,4 -o kopf.png
+blockforge bake-ao drache.geo.json                                    # Schatten in die Textur
+blockforge repack drache.geo.json --density 8                         # Per-Face-UV, 8 Texel pro Pixel
+blockforge paint drache.geo.json --repack 8 --mat "*=scales" --mat "*horn*=horn:#d65a0f" --mat "bauch*@front=plates" --ao .5
+blockforge merge rumpf.geo.json kopf.bf fluegel.geo.json --cut -4,20,-10,4,30,0 -o zb --name drache
+blockforge pack zb/drache.geo.json --assets ..\UMR\src\main\resources --modid usless_mobs --id glutdrache
+blockforge gltf drache.geo.json                                       # .glb mit Knochen + Animationen
+blockforge compare drache.geo.json vorlage.png --view front@40,45,420,400 --view left@455,45,600,400
+blockforge carve front=v.png side=s.png top=o.png:rot180 --height 44 --cell .5 -o roh
+blockforge vox pilz.vox --bf
+blockforge anim mirror drache.geo.json --clip walk --offset .5        # rechts -> links, halber Takt
+blockforge anim gen wolf.bf --clip walk                               # Lauf/Ruhe/Flug aus Bone-Namen
+```
+
+| Befehl | Was es macht | Blockbench-Gegenstück |
+|---|---|---|
+| `render` | Software-Renderer mit Licht, AO, Umrissen, Kanten­glättung, Transparenz, Glowmask, jede Kamera, Rundum-Bogen | Vorschau, Screenshot-Add-on |
+| `bake-ao` | Umgebungsschatten pro Texel per Strahlen gegen alle Würfel (Glühen und Durchsichtiges bleiben) | AO-Bake-Add-ons |
+| `repack` | Alle Flächen auf eigene UV-Inseln, wählbare Texel­dichte, Textur wird umgerechnet | „Per-Face UV“, Auto-UV, Textur-Upscale |
+| `paint` | 14 Materialien (Schuppen, Platten, Horn, Flughaut, Auge, Glut, Kralle, Fell, Stein, Holz, Metall, Stoff, Leder, flach), Regeln pro Bone/Würfel/Seite/Raum | Malwerkzeuge, Textur-Generator-Add-ons |
+| `merge` | Teile zusammensetzen: gemeinsame Bones, Textur stapeln, Würfel im Schnittkasten entfernen, Animationen vereinen | Modelle zusammenführen |
+| `pack` | Spielfertig in `assets/<modid>/…`: Zweierpotenz-Textur, Glowmask, Clip-Namen `animation.<id>.<clip>`, Prüfung | Export GeckoLib |
+| `gltf` / `obj` | `.glb` mit Knochen, Ruhe­drehungen, Locators, allen Animationen, Glühen als Emission (gltf-validator: 0 Fehler) / OBJ+MTL | glTF/OBJ-Export |
+| `compare` | Umriss-IoU gegen ein Vorlagebild pro Ansicht, mit Toleranz, Farbabstand und Differenzbild | – |
+| `carve` | Visual Hull aus 2–6 Ansichten, Farben aus der passenden Ansicht, gierige Würfel | Bild-zu-Modell-Add-ons |
+| `vox` | MagicaVoxel `.vox` zu Würfeln mit Textur | MagicaVoxel-Import |
+| `anim` | `mirror` (links/rechts, auch `_vr/_hl`), `bake` (feste Bildrate), `speed`, `gen idle|walk|fly` | Animator-Werkzeuge |
+
+Neue Formen in `.bf` (werden beim Bauen in normale Würfel zerlegt, GeckoLib-tauglich):
+
+```text
+rod horn from 2 17 -9 to 4 22 -6 thick 1          # gedrehter Stab von A nach B
+sphere kopf at 0 15 -9 radius 3.5                 # achteckige Kugel aus Scheiben
+cylinder bein at 3 0 -4 radius 1.4 height 7       # Achteck-Säule, axis x|y|z
+```
+
+Beispiel: [examples/werkstatt_demo.bf](examples/werkstatt_demo.bf).
+
 ## Live-Ansicht im Browser
 
 ```powershell
@@ -182,6 +229,8 @@ Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --an
 | `info` | Bone-Baum, Würfel, UV und Animationen als JSON |
 | `preview` | PNG-Bild mit Textur, Testmuster oder Farben, Pose oder Animationszeit, plus Prüfergebnis. Dazu `focus` (Nahansicht eines Bones), `frames` (Filmstreifen einer Animation) und `compare_file`/`compare_source` (Vorher-nachher) |
 | `build` | Schreibt `.geo.json`, `.animation.json` und die Textur, auch direkt in einen Mod-Ordner |
+| `spec` | Kurzreferenz aller Werkstatt-Befehle |
+| `werkstatt` | Führt `render`, `bake-ao`, `repack`, `paint`, `merge`, `pack`, `gltf`, `obj`, `compare`, `carve`, `vox` oder `anim` aus (Argumente wie auf der Kommandozeile; bei `render -o x.png` kommt das Bild zurück) |
 
 **Für KIs gemacht:** Fehler und Warnungen nennen Code, Zeile und Abhilfe. Bei vertippten Namen von Bones, Würfeln, Animationen, Befehlen oder Optionen schlägt blockforge den richtigen Namen vor («Meintest du «head»?»). Die Bildlegende von `preview` beschreibt, was wo zu sehen ist.
 

@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
-use blockforge::{build, load, mcp, model::Model, render, texture, validate, web};
+use blockforge::{anim, build, load, mcp, model::Model, render, scene, studio, texture, validate, web};
 
 #[derive(Parser)]
 #[command(name = "blockforge", version, about = "GeckoLib-Modelle aus einer Textbeschreibung bauen")]
@@ -18,6 +18,23 @@ enum Target {
     Gl4,
     /// GeckoLib 5 (MC 1.21.5+): assets/<modid>/geckolib/models/
     Gl5,
+}
+
+/// Where the toolbox commands write their result (.geo.json, .animation.json, .png, _glowmask.png).
+#[derive(clap::Args, Clone)]
+struct OutArgs {
+    /// Zielordner (Standard: neben der Eingabe)
+    #[arg(short, long)]
+    out: Option<PathBuf>,
+    /// Name des Ergebnisses (Standard: <modell>_<befehl>)
+    #[arg(long)]
+    name: Option<String>,
+    /// Zusätzlich eine .bf schreiben (Textur als Datei verknüpft)
+    #[arg(long)]
+    bf: bool,
+    /// Textur der Eingabe (sonst automatisch gesucht)
+    #[arg(long)]
+    texture: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -56,15 +73,33 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Vorschaubild als PNG (Standard: 2x2-Blatt vorne | Seite / oben | schräg)
+    /// Vorschaubild als PNG wie aus Blender, ohne GPU (Standard: 2x2-Blatt vorne | Seite / oben | schräg)
     Render {
         input: PathBuf,
-        /// Ausgabedatei; Standard: <modell>.png neben der Eingabe
+        /// Ausgabedatei; Standard: <modell>_preview.png neben der Eingabe
         #[arg(short, long)]
         out: Option<PathBuf>,
-        /// sheet, front, side, top oder iso
+        /// sheet, front, back, side/right, left, top, bottom, iso, iso-left, iso-back, viewer; mehrere mit Komma = Blatt
         #[arg(long, default_value = "sheet")]
         view: String,
+        /// Freie Kamera yaw,pitch in Grad (0,0 = von vorne; 90,0 = von rechts; 35,25 = schräg); mehrfach = Blatt
+        #[arg(long, allow_hyphen_values = true)]
+        cam: Vec<String>,
+        /// Näher heran (2 = doppelt so gross)
+        #[arg(long, default_value_t = 1.0)]
+        zoom: f64,
+        /// Bildmitte auf diesen Modellpunkt x,y,z (Nahaufnahme zusammen mit --zoom)
+        #[arg(long, allow_hyphen_values = true)]
+        center: Option<String>,
+        /// Rundum-Blatt mit N Ansichten (z. B. 8)
+        #[arg(long)]
+        turntable: Option<u32>,
+        /// Neigung für --turntable in Grad
+        #[arg(long, default_value_t = 15.0, allow_hyphen_values = true)]
+        pitch: f64,
+        /// Bilder pro Zeile im Blatt
+        #[arg(long)]
+        cols: Option<u32>,
         /// Bone drehen, z. B. --pose right_arm=-90,0,0 (Grad, mehrfach möglich)
         #[arg(long)]
         pose: Vec<String>,
@@ -92,6 +127,24 @@ enum Cmd {
         /// Vorher-nachher: diese ältere Fassung links bzw. oben, mit derselben Kamera
         #[arg(long)]
         compare: Option<PathBuf>,
+        /// Ohne Licht (Farben wie im blockforge-Viewer / Minecraft-Vollhelligkeit)
+        #[arg(long)]
+        unlit: bool,
+        /// Umgebungsverdeckung im Bild (0..1, z. B. 0.6)
+        #[arg(long)]
+        ao: Option<f64>,
+        /// Hintergrund durchsichtig (RGBA-PNG)
+        #[arg(long)]
+        transparent: bool,
+        /// Kantenglättung 1..4 (2 = schöner, 4x so viel Rechenzeit)
+        #[arg(long, default_value_t = 1)]
+        aa: u32,
+        /// Keine Umrisslinien
+        #[arg(long)]
+        no_outline: bool,
+        /// Andere Textur (sonst neben der .geo.json oder aus der .bf)
+        #[arg(long)]
+        texture: Option<PathBuf>,
     },
     /// Blockbench-Projekt (.bbmodel, GeckoLib-Format) mit Textur und Animationen
     Bbmodel {
@@ -143,6 +196,191 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Umgebungsverdeckung (AO) in die Textur backen: dunkle Fugen, Achseln, unter dem Kiefer
+    BakeAo {
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Wie dunkel ganz verdeckte Texel werden (0..1)
+        #[arg(long, default_value_t = 0.5)]
+        strength: f64,
+        /// Wie weit (Modellpixel) nach Verdeckern gesucht wird
+        #[arg(long, default_value_t = 2.5)]
+        reach: f64,
+        #[arg(long, default_value_t = 24)]
+        rays: usize,
+        #[arg(long, default_value_t = 0.8)]
+        gain: f64,
+        /// Zusätzlich Licht von oben einbacken (0..1)
+        #[arg(long, default_value_t = 0.0)]
+        top_light: f64,
+    },
+    /// Alle Flächen auf eigene UV-Felder in hoher Auflösung umpacken (Per-Face-UV), alte Textur bleibt erhalten
+    Repack {
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Texel pro Modellpixel
+        #[arg(long, default_value_t = 4.0)]
+        density: f64,
+        /// Atlasbreite (0 = automatisch)
+        #[arg(long, default_value_t = 0)]
+        width: u32,
+        /// Höhe nicht auf Zweierpotenz runden
+        #[arg(long)]
+        no_pow2: bool,
+    },
+    /// Flächen mit Materialien bemalen: --mat "body=scales" --mat "kopf.auge*=eye" --mat "bauch*@front=plates:#e8d4b0"
+    Paint {
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Regel auswahl=material[:#farbe][:zellgrösse]; die letzte passende Regel gewinnt (mehrfach)
+        #[arg(long = "mat")]
+        mats: Vec<String>,
+        /// Vorher umpacken mit dieser Dichte (Texel pro Modellpixel), empfohlen 4-10
+        #[arg(long)]
+        repack: Option<f64>,
+        /// Danach AO backen (Stärke 0..1)
+        #[arg(long)]
+        ao: Option<f64>,
+        /// Materialliste anzeigen
+        #[arg(long)]
+        list: bool,
+    },
+    /// Modelle zusammensetzen: Basis + Teile, Texturen gestapelt, gleiche Knochen geteilt
+    Merge {
+        /// Basis zuerst, dann die Teile (.bf oder .geo.json)
+        inputs: Vec<PathBuf>,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Schnittbox x0,y0,z0,x1,y1,z1: Basis-Würfel mit Mitte darin fallen weg (mehrfach)
+        #[arg(long, allow_hyphen_values = true)]
+        cut: Vec<String>,
+    },
+    /// Spielfertig in einen Mod-Ressourcenordner: Geo, Animationen, Textur (Zweierpotenz), Glowmask, Prüfung
+    Pack {
+        input: PathBuf,
+        /// Ressourcenordner, z. B. ..\UMR\src\main\resources
+        #[arg(long)]
+        assets: PathBuf,
+        #[arg(long, default_value = "usless_mobs")]
+        modid: String,
+        /// Mob-ID (Dateiname); Standard: Modellname
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long, value_enum, default_value = "gl4")]
+        target: Target,
+        /// Textur nicht auf Zweierpotenz auffüllen
+        #[arg(long)]
+        no_pow2: bool,
+    },
+    /// glTF-Binärdatei (.glb) mit Knochen, Textur, Leuchten und allen Animationen (für Blender, three.js, Godot)
+    Gltf {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Abtastrate der Animationen
+        #[arg(long, default_value_t = 24.0)]
+        fps: f64,
+        #[arg(long)]
+        texture: Option<PathBuf>,
+    },
+    /// Wavefront .obj + .mtl + .png (Ruhepose)
+    Obj {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        texture: Option<PathBuf>,
+    },
+    /// Referenzbild gegen Modell: Umriss-IoU, Farbabweichung, Differenzbild (blau fehlt, rot zu viel)
+    Compare {
+        input: PathBuf,
+        /// Referenzbild (PNG)
+        reference: PathBuf,
+        /// Ansicht[@x,y,b,h] im Bild, z. B. side@0,0,512,400 (mehrfach); Ansicht wie bei render oder yaw,pitch
+        #[arg(long, default_value = "front")]
+        view: Vec<String>,
+        /// Weichrand in Bildpixeln, der in der zweiten IoU nicht zählt
+        #[arg(long, default_value_t = 2)]
+        tol: i32,
+        /// Toleranz für den Bildhintergrund (0..255)
+        #[arg(long, default_value_t = 40.0)]
+        bg_tol: f64,
+        /// Fester Massstab: Bildpixel pro Modellpixel (sonst automatisch über die Höhe)
+        #[arg(long)]
+        scale: Option<f64>,
+        /// Differenzbild; Standard: <modell>_diff.png
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        anim: Option<String>,
+        #[arg(long, default_value_t = 0.0)]
+        time: f64,
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        texture: Option<PathBuf>,
+    },
+    /// Modell aus Referenzansichten schnitzen (Visual Hull), Farben aus der Ansicht, die auf die Fläche schaut
+    Carve {
+        /// Ansicht=bild.png[@x,y,b,h], z. B. front=vorne.png side=bogen.png@512,0,512,400 top=oben.png
+        views: Vec<String>,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Modellhöhe in Modellpixeln
+        #[arg(long, default_value_t = 32.0)]
+        height: f64,
+        /// Zellgrösse in Modellpixeln (0.5 = feiner, mehr Würfel)
+        #[arg(long, default_value_t = 1.0)]
+        cell: f64,
+        #[arg(long, default_value_t = 40.0)]
+        bg_tol: f64,
+        /// Bildpixel Toleranz am Umriss
+        #[arg(long, default_value_t = 1)]
+        slack: i32,
+    },
+    /// MagicaVoxel .vox importieren (Würfel zusammengefasst, Farben exakt per Per-Face-UV)
+    Vox {
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Grösse eines Voxels in Modellpixeln
+        #[arg(long, default_value_t = 1.0)]
+        cell: f64,
+    },
+    /// Animations-Werkzeuge: mirror (rechts -> links), bake (lineare Keys), speed, gen (idle/walk/fly erzeugen)
+    Anim {
+        /// mirror, bake, speed oder gen
+        action: String,
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Nur dieser Clip (gen: idle, walk oder fly)
+        #[arg(long)]
+        clip: Option<String>,
+        /// mirror: von links nach rechts statt rechts nach links
+        #[arg(long)]
+        from_left: bool,
+        /// mirror: zeitversetzt (Sekunden), z. B. halber Laufzyklus
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        offset: f64,
+        /// bake: Keys pro Sekunde
+        #[arg(long, default_value_t = 20.0)]
+        fps: f64,
+        /// speed: Faktor (2 = doppelt so schnell)
+        #[arg(long, default_value_t = 1.0)]
+        factor: f64,
+        /// gen: Länge in Sekunden
+        #[arg(long, default_value_t = 1.2)]
+        length: f64,
+        /// gen: Stärke der Bewegung
+        #[arg(long, default_value_t = 1.0)]
+        amp: f64,
+    },
+    /// Kurze Sprach- und Befehlsreferenz für KI-Assistenten (wie `sculta spec`)
+    Spec,
     /// MCP-Server über stdio für KI-Assistenten (Claude Code u. a.)
     Mcp {
         /// Nur Dateien in diesem Ordner dürfen gelesen und geschrieben werden (Standard: aktueller Ordner)
@@ -401,49 +639,394 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             web::serve(&input, port, lan)?;
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Render { input, out, view, pose: pose_args, size, anim: anim_name, time, flat, uv_test, focus, frames, compare } => {
-            let m = load(&input)?;
-            let extra = render::parse_pose(&pose_args).map_err(anyhow::Error::msg)?;
-            let size = size.clamp(32, 2048);
-            let tex_for = |m: &Model, input: &std::path::Path| -> anyhow::Result<Option<texture::Texture>> {
-                Ok(if flat {
-                    None
-                } else if uv_test {
-                    Some(texture::debug(m))
-                } else {
-                    Some(texture::for_model(m, base_dir(input))?)
-                })
-            };
-            let tex = tex_for(&m, &input)?;
-            let old = match &compare {
-                Some(p) => {
-                    let om = load(p)?;
-                    let ot = tex_for(&om, p)?;
-                    Some((om, ot))
+        Cmd::Render {
+            input, out, view, cam, zoom, center, turntable, pitch, cols, pose: pose_args, size, anim: anim_name, time, flat,
+            uv_test, unlit, ao, transparent, aa, no_outline, texture: tex_override, focus, frames, compare,
+        } => {
+            let sc = scene::load(&input, tex_override.as_deref(), None)?;
+            if focus.is_some() || frames.is_some() || compare.is_some() {
+                // close-up, film strip and before/after use the sheet renderer
+                let m = &sc.model;
+                let extra = render::parse_pose(&pose_args).map_err(anyhow::Error::msg)?;
+                let size = size.clamp(32, 2048);
+                let pick = |m: &Model, t: &texture::Texture| -> Option<texture::Texture> {
+                    if flat {
+                        None
+                    } else if uv_test {
+                        Some(texture::debug(m))
+                    } else {
+                        Some(t.clone())
+                    }
+                };
+                let tex = pick(m, &sc.tex);
+                let old = match &compare {
+                    Some(p) => {
+                        let os = scene::load(p, None, None)?;
+                        let ot = pick(&os.model, &os.tex);
+                        Some((os.model, ot))
+                    }
+                    None => None,
+                };
+                let opts = render::PreviewOpts {
+                    view: &view,
+                    anim: anim_name.as_deref(),
+                    time,
+                    frames: frames.unwrap_or(0),
+                    extra: &extra,
+                    focus: focus.as_deref(),
+                    size,
+                };
+                let before = old.as_ref().map(|(om, ot)| render::Shot { model: om, tex: ot.as_ref() });
+                let (img, legend) = render::preview(render::Shot { model: m, tex: tex.as_ref() }, before, &opts).map_err(anyhow::Error::msg)?;
+                if !legend.is_empty() {
+                    println!("{legend}");
                 }
+                let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}_preview.png", m.name)));
+                render::write_png(&img, &path)?;
+                println!("geschrieben: {}", path.display());
+                return Ok(ExitCode::SUCCESS);
+            }
+            let m = &sc.model;
+            let pose = pose_from(m, anim_name.as_deref(), time, &pose_args)?;
+            let tex = if flat {
+                None
+            } else if uv_test {
+                Some(texture::debug(m))
+            } else {
+                Some(sc.tex.clone())
+            };
+            let mut cams: Vec<(String, studio::Camera)> = Vec::new();
+            if let Some(n) = turntable {
+                for c in studio::turntable(n, pitch, 0.0) {
+                    cams.push((format!("{:.0}", c.yaw), c));
+                }
+            }
+            for c in &cam {
+                let k = studio::Camera::parse(c).ok_or_else(|| anyhow::anyhow!("--cam «{c}»: erwartet yaw,pitch oder einen Ansichtsnamen"))?;
+                cams.push((c.clone(), k));
+            }
+            if cams.is_empty() {
+                let names: Vec<&str> = if view == "sheet" { vec!["front", "side", "top", "iso"] } else { view.split(',').collect() };
+                for n in names {
+                    let k = studio::Camera::parse(n.trim())
+                        .ok_or_else(|| anyhow::anyhow!("--view «{n}»: erlaubt sind sheet, front, back, side, left, top, bottom, iso, iso-left, iso-back, viewer"))?;
+                    cams.push((n.to_string(), k));
+                }
+            }
+            let centre = match &center {
+                Some(c) => Some(parse_vec3(c).ok_or_else(|| anyhow::anyhow!("--center «{c}»: erwartet x,y,z"))?),
                 None => None,
             };
-            let opts = render::PreviewOpts {
-                view: &view,
-                anim: anim_name.as_deref(),
-                time,
-                frames: frames.unwrap_or(0),
-                extra: &extra,
-                focus: focus.as_deref(),
-                size,
-            };
-            let before = old.as_ref().map(|(om, ot)| render::Shot { model: om, tex: ot.as_ref() });
-            let (img, legend) = render::preview(render::Shot { model: &m, tex: tex.as_ref() }, before, &opts).map_err(anyhow::Error::msg)?;
-            if !legend.is_empty() && (compare.is_some() || frames.is_some() || focus.is_some()) {
-                println!("{legend}");
+            for c in cams.iter_mut() {
+                c.1.zoom = zoom;
+                c.1.center = centre;
             }
-            // "_preview" so it never overwrites the texture <model>.png
+            let opts = studio::Opts {
+                lit: !unlit,
+                ao: ao.unwrap_or(0.0),
+                transparent,
+                outlines: !no_outline,
+                aa,
+                ..Default::default()
+            };
+            let size = size.clamp(32, 4096);
+            let list: Vec<studio::Camera> = cams.iter().map(|c| c.1.clone()).collect();
+            let img = if list.len() == 1 {
+                studio::render(m, &pose, &list[0], size, size, tex.as_ref(), &opts)
+            } else {
+                let cols = cols.unwrap_or(if list.len() == 4 { 2 } else { list.len().min(4) as u32 });
+                studio::sheet(m, &pose, &list, size, cols, tex.as_ref(), &opts)
+            };
             let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}_preview.png", m.name)));
             render::write_png(&img, &path)?;
             println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::BakeAo { input, out, strength, reach, rays, gain, top_light } => {
+            let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
+            let r = blockforge::bake::ambient_occlusion(
+                &sc.model,
+                &mut sc.tex,
+                &blockforge::bake::AoOpts { strength, reach, rays, gain, top_light, ..Default::default() },
+            );
+            println!("AO: {} Texel, mittlere Abdunklung {:.3}", r.texels, r.mean_dark);
+            finish(&sc, &input, &out, "ao")
+        }
+        Cmd::Repack { input, out, density, width, no_pow2 } => {
+            let sc = scene::load(&input, out.texture.as_deref(), None)?;
+            let p = blockforge::repack::repack(&sc.model, &sc.tex, &blockforge::repack::RepackOpts { density, width, pow2: !no_pow2, ..Default::default() })?;
+            println!("{} Flächen, Atlas {}x{}, {density} Texel/px", p.faces, p.tex.w, p.tex.h);
+            let s2 = scene::Scene { model: p.model, tex: p.tex, tex_path: None, notes: vec![] };
+            finish(&s2, &input, &out, "hd")
+        }
+        Cmd::Paint { input, out, mats, repack, ao, list } => {
+            if list {
+                for (n, d) in blockforge::material::PRESETS {
+                    println!("  {n:<9} {d}");
+                }
+                println!("\nRegel: auswahl=material[:#farbe][:zellgrösse], z. B. --mat \"body=scales\" --mat \"*horn*=horn:#d65a0f\" --mat \"bauch*@front=plates\"");
+                return Ok(ExitCode::SUCCESS);
+            }
+            anyhow::ensure!(!mats.is_empty(), "mindestens eine --mat Regel angeben (Liste: blockforge paint --list x)");
+            let rules: Vec<_> = mats.iter().map(|r| blockforge::material::parse_rule(r).map_err(anyhow::Error::msg)).collect::<anyhow::Result<_>>()?;
+            let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
+            if let Some(d) = repack {
+                let p = blockforge::repack::repack(&sc.model, &sc.tex, &blockforge::repack::RepackOpts { density: d, ..Default::default() })?;
+                println!("umgepackt: {} Flächen, Atlas {}x{}", p.faces, p.tex.w, p.tex.h);
+                sc.model = p.model;
+                sc.tex = p.tex;
+            }
+            let n = blockforge::material::paint(&sc.model, &mut sc.tex, &rules);
+            println!("{n} Flächen bemalt");
+            if let Some(st) = ao {
+                let r = blockforge::bake::ambient_occlusion(&sc.model, &mut sc.tex, &blockforge::bake::AoOpts { strength: st, ..Default::default() });
+                println!("AO: {} Texel", r.texels);
+            }
+            finish(&sc, &input, &out, "paint")
+        }
+        Cmd::Merge { inputs, out, cut } => {
+            anyhow::ensure!(!inputs.is_empty(), "Basis und Teile angeben");
+            let cuts: Vec<[f64; 6]> = cut
+                .iter()
+                .map(|c| {
+                    let v: Vec<f64> = c.split(',').map(|x| x.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| anyhow::anyhow!("--cut «{c}»: Zahlen erwartet"))?;
+                    anyhow::ensure!(v.len() == 6, "--cut «{c}»: genau sechs Zahlen x0,y0,z0,x1,y1,z1");
+                    Ok([v[0], v[1], v[2], v[3], v[4], v[5]])
+                })
+                .collect::<anyhow::Result<_>>()?;
+            let mut parts = Vec::new();
+            for p in &inputs {
+                let sc = scene::load(p, None, None)?;
+                let name = sc.model.name.clone();
+                parts.push(blockforge::merge::Part { name, scene: sc });
+            }
+            let first = parts[0].name.clone();
+            let name = out.name.clone().unwrap_or_else(|| format!("{first}_merged"));
+            let r = blockforge::merge::merge(parts, &cuts, &name)?;
+            for l in &r.log {
+                println!("{l}");
+            }
+            finish(&r.scene, &inputs[0], &out, "merged")
+        }
+        Cmd::Pack { input, assets, modid, id, target, no_pow2 } => {
+            let sc = scene::load(&input, None, None)?;
+            let id = id.unwrap_or_else(|| sc.model.name.clone());
+            let r = blockforge::pack::pack(&sc, &blockforge::pack::PackOpts { assets, modid, id, gl5: matches!(target, Target::Gl5), pow2: !no_pow2 })?;
+            for p in &r.written {
+                println!("geschrieben: {}", p.display());
+            }
+            println!("{}", r.summary);
+            if r.problems.is_empty() {
+                println!("Prüfung ok");
+                Ok(ExitCode::SUCCESS)
+            } else {
+                for p in &r.problems {
+                    println!("FEHLER {p}");
+                }
+                Ok(ExitCode::from(1))
+            }
+        }
+        Cmd::Gltf { input, out, fps, texture: t } => {
+            let sc = scene::load(&input, t.as_deref(), None)?;
+            let bytes = blockforge::export::gltf::to_glb(&sc.model, &sc.tex, fps)?;
+            let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}.glb", sc.model.name)));
+            std::fs::write(&path, bytes)?;
+            println!("geschrieben: {} ({} Animationen)", path.display(), sc.model.animations.len());
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Obj { input, out, texture: t } => {
+            let sc = scene::load(&input, t.as_deref(), None)?;
+            let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}.obj", sc.model.name)));
+            let stem = path.file_stem().and_then(|x| x.to_str()).unwrap_or("model").to_string();
+            let (obj, mtl) = blockforge::export::gltf::to_obj(&sc.model, &format!("{stem}.mtl"), &format!("{stem}.png"));
+            write_file(&path, &obj)?;
+            write_file(&path.with_extension("mtl"), &mtl)?;
+            sc.tex.write_png(&path.with_extension("png"))?;
+            println!("geschrieben: {}", path.with_extension("png").display());
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Compare { input, reference, view, tol, bg_tol, scale, out, anim: anim_name, time, json, texture: t } => {
+            let sc = scene::load(&input, t.as_deref(), None)?;
+            let pose = pose_from(&sc.model, anim_name.as_deref(), time, &[])?;
+            let refimg = texture::Texture::load_png(&reference)?;
+            let mut results = Vec::new();
+            for v in &view {
+                let (v, flip) = split_flip(v);
+                let (name, crop) = split_crop(v, &refimg)?;
+                let (refimg, crop) = cut_flip(&refimg, crop, flip)?;
+                let cam = studio::Camera::parse(&name).ok_or_else(|| anyhow::anyhow!("Ansicht «{name}» unbekannt"))?;
+                results.push(blockforge::compare::compare(&sc.model, Some(&sc.tex), &pose, &name, &cam, &refimg, crop, bg_tol, tol, scale)?);
+            }
+            let imgs: Vec<&render::Image> = results.iter().map(|r| &r.diff).collect();
+            let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}_diff.png", sc.model.name)));
+            render::write_png(&blockforge::compare::side_by_side(&imgs), &path)?;
+            if json {
+                let list: Vec<serde_json::Value> = results.iter().map(|r| serde_json::json!({
+                    "view": r.view, "iou": r.iou, "iou_tol": r.iou_tol, "missing_px": r.missing, "extra_px": r.extra,
+                    "color_diff": r.color_diff, "px_per_model_px": r.scale
+                })).collect();
+                println!("{}", serde_json::to_string_pretty(&serde_json::json!({"views": list, "diff": path}))?);
+            } else {
+                for r in &results {
+                    println!(
+                        "{:<10} IoU {:.3}  mit {tol} px Toleranz {:.3}  fehlt {} px, zu viel {} px{}  ({:.2} Bildpx/Modellpx)",
+                        r.view, r.iou, r.iou_tol, r.missing, r.extra,
+                        r.color_diff.map(|c| format!(", Farbabweichung {c:.0}")).unwrap_or_default(), r.scale
+                    );
+                }
+                println!("Differenzbild: {} (grau = beide, blau = fehlt im Modell, rot = zu viel)", path.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Carve { views, out, height, cell, bg_tol, slack } => {
+            let mut vs = Vec::new();
+            for v in &views {
+                let (name, file) = v.split_once('=').ok_or_else(|| anyhow::anyhow!("«{v}»: erwartet ansicht=bild.png[@x,y,b,h]"))?;
+                let (file, flip) = split_flip(file);
+                let (file, crop_s) = match file.split_once('@') {
+                    Some((f, c)) => (f, Some(c)),
+                    None => (file, None),
+                };
+                let img = texture::Texture::load_png(Path::new(file))?;
+                let crop = match crop_s {
+                    Some(c) => parse_crop(c, &img)?,
+                    None => (0, 0, img.w, img.h),
+                };
+                let (img, crop) = cut_flip(&img, crop, flip)?;
+                let cam = studio::Camera::parse(name).ok_or_else(|| anyhow::anyhow!("Ansicht «{name}» unbekannt (front, back, side, left, top, bottom)"))?;
+                vs.push(blockforge::voxel::View { name: if name == "right" { "side".into() } else { name.to_string() }, cam, img, crop });
+            }
+            let name = out.name.clone().unwrap_or_else(|| "carved".into());
+            let (m, t, log) = blockforge::voxel::carve(&vs, &blockforge::voxel::CarveOpts { height, cell, bg_tol, slack }, &name)?;
+            for l in &log {
+                println!("{l}");
+            }
+            let sc = scene::Scene { model: m, tex: t, tex_path: None, notes: vec![] };
+            let dir = out.out.clone().unwrap_or_else(|| PathBuf::from("."));
+            save_out(&sc, &dir, &name, out.bf)
+        }
+        Cmd::Vox { input, out, cell } => {
+            let g = blockforge::voxel::read_vox(&std::fs::read(&input)?, cell)?;
+            let stem = input.file_stem().and_then(|x| x.to_str()).unwrap_or("vox").to_string();
+            let name = out.name.clone().unwrap_or(stem);
+            let col = |x: usize, y: usize, z: usize, _n: [i64; 3]| g.color[g.idx(x, y, z)];
+            let (m, t) = blockforge::voxel::to_model(&g, &name, &col);
+            println!("{} Voxel -> {} Würfel, Textur {}x{}", g.count(), m.bones[0].cubes.len(), t.w, t.h);
+            let sc = scene::Scene { model: m, tex: t, tex_path: None, notes: vec![] };
+            let dir = out.out.clone().unwrap_or_else(|| base_dir(&input).to_path_buf());
+            save_out(&sc, &dir, &name, out.bf)
+        }
+        Cmd::Anim { action, input, out, clip, from_left, offset, fps, factor, length, amp } => {
+            let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
+            let n = match action.as_str() {
+                "mirror" => blockforge::animtools::mirror(&mut sc.model, clip.as_deref(), !from_left, offset),
+                "bake" => blockforge::animtools::bake(&mut sc.model, clip.as_deref(), fps),
+                "speed" => blockforge::animtools::speed(&mut sc.model, clip.as_deref(), factor),
+                "gen" => {
+                    let kind = clip.clone().ok_or_else(|| anyhow::anyhow!("gen braucht --clip idle, walk oder fly"))?;
+                    blockforge::animtools::generate(&mut sc.model, &kind, length, amp)?
+                }
+                o => anyhow::bail!("Aktion «{o}» unbekannt (mirror, bake, speed, gen)"),
+            };
+            println!("{action}: {n} Spuren/Clips geändert");
+            finish(&sc, &input, &out, "anim")
+        }
+        Cmd::Spec => {
+            print!("{}", blockforge::spec::TEXT);
+            Ok(ExitCode::SUCCESS)
+        }
     }
+}
+
+
+fn parse_vec3(s: &str) -> Option<[f64; 3]> {
+    let v: Vec<f64> = s.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+    (v.len() == 3).then(|| [v[0], v[1], v[2]])
+}
+
+fn parse_crop(c: &str, img: &texture::Texture) -> anyhow::Result<(u32, u32, u32, u32)> {
+    let v: Vec<u32> = c.split(',').map(|x| x.trim().parse::<u32>()).collect::<Result<_, _>>().map_err(|_| anyhow::anyhow!("Ausschnitt «{c}»: erwartet x,y,b,h"))?;
+    anyhow::ensure!(v.len() == 4, "Ausschnitt «{c}»: genau vier Zahlen x,y,b,h");
+    anyhow::ensure!(v[2] > 0 && v[3] > 0 && v[0] + v[2] <= img.w && v[1] + v[3] <= img.h, "Ausschnitt «{c}» liegt nicht im Bild ({}x{})", img.w, img.h);
+    Ok((v[0], v[1], v[2], v[3]))
+}
+
+/// `…:flipx`, `…:flipy` or `…:rot180` at the end of a view argument.
+fn split_flip(v: &str) -> (&str, &str) {
+    for f in [":flipx", ":flipy", ":rot180"] {
+        if let Some(rest) = v.strip_suffix(f) {
+            return (rest, &f[1..]);
+        }
+    }
+    (v, "")
+}
+
+/// Cuts the crop out (and flips it), so views from sheets that are drawn the other way round fit.
+fn cut_flip(img: &texture::Texture, crop: (u32, u32, u32, u32), flip: &str) -> anyhow::Result<(texture::Texture, (u32, u32, u32, u32))> {
+    if flip.is_empty() {
+        return Ok((img.clone(), crop));
+    }
+    let (cx, cy, w, h) = crop;
+    let mut t = texture::Texture::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (sx, sy) = match flip {
+                "flipx" => (w - 1 - x, y),
+                "flipy" => (x, h - 1 - y),
+                _ => (w - 1 - x, h - 1 - y),
+            };
+            t.set(x as i64, y as i64, img.get((cx + sx) as i64, (cy + sy) as i64));
+        }
+    }
+    Ok((t, (0, 0, w, h)))
+}
+
+fn split_crop(v: &str, img: &texture::Texture) -> anyhow::Result<(String, (u32, u32, u32, u32))> {
+    match v.split_once('@') {
+        Some((n, c)) => Ok((n.to_string(), parse_crop(c, img)?)),
+        None => Ok((v.to_string(), (0, 0, img.w, img.h))),
+    }
+}
+
+/// Pose from an animation time plus explicit `--pose bone=x,y,z` rotations on top.
+fn pose_from(m: &Model, anim_name: Option<&str>, time: f64, extra: &[String]) -> anyhow::Result<render::Pose> {
+    let mut pose = render::Pose::new();
+    if let Some(n) = anim_name {
+        let a = m.animations.iter().find(|a| a.name == n).ok_or_else(|| anyhow::anyhow!("Animation «{n}» gibt es nicht"))?;
+        pose = anim::pose_at(a, time);
+    }
+    for (bone, e) in render::parse_pose(extra).map_err(anyhow::Error::msg)? {
+        let p = pose.entry(bone).or_default();
+        for i in 0..3 {
+            p.rot[i] += e.rot[i];
+        }
+    }
+    for name in pose.keys() {
+        if m.bone(name).is_none() {
+            anyhow::bail!("Pose für unbekannten Bone «{name}»");
+        }
+    }
+    Ok(pose)
+}
+
+fn save_out(sc: &scene::Scene, dir: &Path, name: &str, bf: bool) -> anyhow::Result<ExitCode> {
+    for p in scene::save(sc, dir, name)? {
+        println!("geschrieben: {}", p.display());
+    }
+    if bf {
+        let mut m = sc.model.clone();
+        m.name = name.to_string();
+        let text = blockforge::import::to_bf(&m, Some(&format!("{name}.png")), &sc.notes)?;
+        write_file(&dir.join(format!("{name}.bf")), &text)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Writes a toolbox result: `-o dir` (default: next to the input), `--name` (default `<model>_<suffix>`).
+fn finish(sc: &scene::Scene, input: &Path, out: &OutArgs, suffix: &str) -> anyhow::Result<ExitCode> {
+    let dir = out.out.clone().unwrap_or_else(|| base_dir(input).to_path_buf());
+    let name = out.name.clone().unwrap_or_else(|| format!("{}_{suffix}", sc.model.name));
+    save_out(sc, &dir, &name, out.bf)
 }
 
 fn info(m: &Model) {

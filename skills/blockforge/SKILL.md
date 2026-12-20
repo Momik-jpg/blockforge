@@ -1,0 +1,18 @@
+---
+name: blockforge
+description: Minecraft/GeckoLib-Modelle ohne Blockbench bauen, rendern, texturieren, animieren, vergleichen und spielfertig exportieren mit dem blockforge-CLI oder seinem MCP-Server.
+---
+
+# blockforge als Blockbench-Ersatz
+
+1. `blockforge spec` lesen (Sprache + alle Befehle auf einer Seite).
+2. Modell als `.bf` schreiben. Koordinaten in Modellpixeln, y oben, front = -z, rechte Mob-Seite = +x. Schräge Teile mit `rod … from … to …`, runde mit `sphere`/`cylinder`.
+3. Nach jeder Änderung `blockforge check` und ein Bild ansehen: `render --view sheet --aa 2 -o a.png`, Details mit `--cam yaw,pitch --zoom 3 --center x,y,z`. Bildnamen wechseln, sonst zeigt die Bildansicht alte Bilder.
+4. Mit Vorlage: `compare modell vorlage.png --view front@… --view left@…`; Ziel ist IoU mit Toleranz, nicht streng. Differenzbild ansehen.
+5. Textur: `paint --repack 8 --mat "*=scales" … --ao .5`. Spezifische Regeln nach den allgemeinen. Augen/Glut mit `eye`/`glow` (setzt Glowmask).
+6. Animation: `anim gen`, `anim mirror`, prüfen mit `render --anim <clip> --time t`.
+7. Abgabe: `pack --assets <resources> --modid <id> --id <mob>` (Prüfung muss ok sein), `gltf` für andere Programme.
+
+Regeln: Nie ein Ergebnis zeigen, das nicht selbst gerendert und angesehen wurde. Prüfer-Warnungen lesen, Fehler beheben. Werkzeuge mit `-o ordner --name n` in einen eigenen Ordner schreiben, Original nicht überschreiben.
+
+Im MCP-Server heissen die Werkzeuge `syntax check info preview build spec werkstatt`; `werkstatt` nimmt `command` und `args` wie die Kommandozeile.

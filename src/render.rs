@@ -32,9 +32,9 @@ impl BonePose {
 
 pub type Pose = HashMap<String, BonePose>;
 
-type Mat = [[f64; 4]; 4];
+pub type Mat = [[f64; 4]; 4];
 
-fn ident() -> Mat {
+pub fn ident() -> Mat {
     let mut m = [[0.0; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;
@@ -42,7 +42,7 @@ fn ident() -> Mat {
     m
 }
 
-fn mul(a: &Mat, b: &Mat) -> Mat {
+pub fn mul(a: &Mat, b: &Mat) -> Mat {
     let mut r = [[0.0; 4]; 4];
     for i in 0..4 {
         for j in 0..4 {
@@ -52,7 +52,7 @@ fn mul(a: &Mat, b: &Mat) -> Mat {
     r
 }
 
-fn translate(t: Vec3) -> Mat {
+pub fn translate(t: Vec3) -> Mat {
     let mut m = ident();
     m[0][3] = t[0];
     m[1][3] = t[1];
@@ -61,7 +61,7 @@ fn translate(t: Vec3) -> Mat {
 }
 
 /// Rz * Ry * Rx: a vertex is rotated about X first, then Y, then Z (formats.md §1.4).
-fn rotate_zyx(deg: Vec3) -> Mat {
+pub fn rotate_zyx(deg: Vec3) -> Mat {
     let (x, y, z) = (deg[0].to_radians(), deg[1].to_radians(), deg[2].to_radians());
     let (sx, cx, sy, cy, sz, cz) = (x.sin(), x.cos(), y.sin(), y.cos(), z.sin(), z.cos());
     let rx = [[1.0, 0.0, 0.0, 0.0], [0.0, cx, -sx, 0.0], [0.0, sx, cx, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -70,11 +70,11 @@ fn rotate_zyx(deg: Vec3) -> Mat {
     mul(&rz, &mul(&ry, &rx))
 }
 
-fn around(pivot: Vec3, rot: Vec3) -> Mat {
+pub fn around(pivot: Vec3, rot: Vec3) -> Mat {
     mul(&translate(pivot), &mul(&rotate_zyx(rot), &translate([-pivot[0], -pivot[1], -pivot[2]])))
 }
 
-fn apply(m: &Mat, p: Vec3) -> Vec3 {
+pub fn apply(m: &Mat, p: Vec3) -> Vec3 {
     [
         m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],
         m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3],
@@ -216,12 +216,15 @@ const PALETTE: [[u8; 3]; 8] = [
     [215, 150, 190],
 ];
 
+#[derive(Clone, Debug)]
 pub struct Image {
     pub w: u32,
     pub h: u32,
     pub rgb: Vec<u8>,
     /// Bone index + 1 per pixel, 0 = background. Used by tests.
     pub bone: Vec<u16>,
+    /// Coverage per pixel when the background is transparent (RGBA output).
+    pub alpha: Option<Vec<u8>>,
 }
 
 struct Tri {
@@ -313,7 +316,7 @@ pub fn render_view_at(
     }
 
     let n = (size * size) as usize;
-    let mut img = Image { w: size, h: size, rgb: vec![0; n * 3], bone: vec![0; n] };
+    let mut img = Image { w: size, h: size, rgb: vec![0; n * 3], bone: vec![0; n], alpha: None };
     let bg = [36u8, 39, 46];
     for px in img.rgb.chunks_mut(3) {
         px.copy_from_slice(&bg);
@@ -493,7 +496,7 @@ pub fn render_grid(cells: &[Cell], cols: u32, tile: u32, focus: Option<&str>) ->
     let cols = cols.max(1);
     let rows = (cells.len() as u32).div_ceil(cols).max(1);
     let (w, h) = (cols * tile, rows * tile);
-    let mut out = Image { w, h, rgb: vec![0; (w * h * 3) as usize], bone: vec![0; (w * h) as usize] };
+    let mut out = Image { w, h, rgb: vec![0; (w * h * 3) as usize], bone: vec![0; (w * h) as usize], alpha: None };
     for (k, c) in cells.iter().enumerate() {
         let center = bounds.iter().find(|(v, ..)| *v == c.view).map(|(_, lo, hi)| [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]);
         let img = render_view_at(c.model, &c.pose, c.view, tile, scale, center, c.tex);
@@ -648,9 +651,18 @@ pub fn encode_png(img: &Image) -> anyhow::Result<Vec<u8>> {
     let mut buf = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut buf, img.w, img.h);
-        enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
-        enc.write_header()?.write_image_data(&img.rgb)?;
+        match &img.alpha {
+            Some(a) => {
+                enc.set_color(png::ColorType::Rgba);
+                let px: Vec<u8> = img.rgb.chunks(3).zip(a).flat_map(|(c, a)| [c[0], c[1], c[2], *a]).collect();
+                enc.write_header()?.write_image_data(&px)?;
+            }
+            None => {
+                enc.set_color(png::ColorType::Rgb);
+                enc.write_header()?.write_image_data(&img.rgb)?;
+            }
+        }
     }
     Ok(buf)
 }

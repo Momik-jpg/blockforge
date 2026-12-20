@@ -1,0 +1,38 @@
+# Werkstatt: Arbeitsablauf und Details
+
+blockforge ersetzt Blockbench samt Add-ons für alles, was sich als Befehl ausdrücken lässt. Die Werkzeuge stammen aus dem Bau des Glutdrachen (vorher Python-Skripte: `zusammenbau.py`, `ao_pass.py`, `textur_hd.py`, `spielfertig.py`, `b2m_diff.py`, `carve.py`, `anim_drache.py`, Blender-Renders) und laufen jetzt in Rust, ohne Python, Blender oder Browser.
+
+| Früher (Skript) | Jetzt |
+|---|---|
+| `zusammenbau.py` (Teile, Schnittkästen, Texturen stapeln) | `blockforge merge … --cut` |
+| `ao_pass.py` | `blockforge bake-ao` |
+| `textur_hd.py` (UV neu packen, nach Material malen) | `blockforge repack` + `blockforge paint` |
+| `spielfertig.py` (assets, Zweierpotenz, Glowmask, Prüfung) | `blockforge pack` |
+| `b2m_diff.py` / `voxfit.py` (Umriss-IoU) | `blockforge compare` |
+| `carve.py` (Visual Hull) | `blockforge carve` |
+| `render_blender.py`, `shot.js` | `blockforge render` (Studio, Kamera, Zoom, Rundum) |
+| Blender-Export | `blockforge gltf` / `obj` |
+| Spiegeln/Generieren in `anim_drache.py` | `blockforge anim mirror|gen|bake|speed` |
+
+## Typischer Ablauf für einen Mob
+
+1. **Bauen**: `.bf` schreiben (Würfel, `rod`, `sphere`, `cylinder`) oder `carve` aus Vorlage-Ansichten als Massvorlage.
+2. **Prüfen**: `check`, dann `render --view sheet --aa 2` und `render --view viewer --unlit` (so sieht es im Web-Viewer aus).
+3. **Vergleichen**: `compare modell vorlage.png --view front@x,y,b,h --view left@…`. Gibt IoU streng und mit Toleranz, plus Differenzbild (rot = fehlt, blau = zu viel).
+4. **Textur**: `paint --repack 8 --mat … --ao .5` (Per-Face-UV, Material-Rampen, Schatten). Regeln: `bone[.cube][@seite][x0,y0,z0,x1,y1,z1]=material[:#farbe][:zelle]`, die letzte passende Regel gewinnt. `paint --list` zeigt die Materialien.
+5. **Animation**: `anim gen` für einen Start, `anim mirror --offset .5` für Gegenseiten, `render --anim walk --time .25` zum Prüfen.
+6. **Ausliefern**: `pack --assets <resources> --modid usless_mobs --id <mob>`; `gltf` für Blender, three.js oder Godot.
+
+## Kamera
+
+`--cam yaw,pitch` in Grad: yaw 0 = von vorne, 90 = von rechts (+x), 180 = von hinten. Benannte Ansichten: `front back side|right left top bottom iso iso-left iso-back viewer` (viewer = -30, 12 wie der Web-Viewer). Mehrere `--cam` ergeben einen Bogen, `--cols` legt die Spalten fest.
+
+## Vergleich und Schnitzen mit Bildbögen
+
+Ein Ausschnitt wird mit `@x,y,b,h` angegeben, Spiegeln/Drehen mit `:flipx`, `:flipy`, `:rot180` (z. B. Draufsichten, die Kopf-oben gezeichnet sind). Der Hintergrund wird vom Rand her geflutet, helle Bauchflächen zählen also nicht als Hintergrund. `--bg-tol` steuert, wie ähnlich ein Pixel dem Rand sein muss.
+
+Grenzen: `carve` liefert eine Visual Hull; dünne, schräge Flächen (Flughäute) werden zu Keilen. Als Massvorlage gut, als Endmodell Teile von Hand bauen.
+
+## Glowmask
+
+`<name>_glowmask.png` neben der Textur wird beim Laden gelesen, beim Malen (`eye`, `glow`) neu gesetzt und von `pack` und `gltf` (Emission) mitgenommen.

@@ -68,11 +68,32 @@ pub fn within(f: &Path, r: &Path) -> bool {
     f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\')))
 }
 
-/// Refuses a path outside the sandbox root (if one is set).
+/// Like `real_path`, but refuses (None) a path whose missing tail contains `..`, where the
+/// operating system's own resolution could differ from a lexical one.
+fn real_path_strict(p: &Path) -> Option<PathBuf> {
+    let mut existing = p.to_path_buf();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        let name = existing.file_name()?.to_os_string();
+        rest.push(name);
+        existing = existing.parent()?.to_path_buf();
+    }
+    let mut out = std::fs::canonicalize(&existing).ok()?;
+    for n in rest.iter().rev() {
+        out.push(n);
+    }
+    Some(out)
+}
+
+/// Refuses a path outside the sandbox root (if one is set). Both checks work on the real
+/// location (symlinks, `..`, Windows short names like RUNNER~1 resolved): once after a lexical
+/// `..` clean-up and once exactly as the operating system would open the path.
 pub fn check(p: &Path) -> anyhow::Result<()> {
     let Some(r) = root() else { return Ok(()) };
-    let abs = normalize(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
-    if within(&abs, r) && within(&real_path(&abs), r) {
+    let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let lexical = within(&real_path(&normalize(&abs)), r);
+    let os = real_path_strict(&abs).is_some_and(|x| within(&x, r));
+    if lexical && os {
         Ok(())
     } else {
         anyhow::bail!("Pfad {} liegt ausserhalb des erlaubten Ordners {}", p.display(), r.display())

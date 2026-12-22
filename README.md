@@ -64,7 +64,7 @@ Vorlagen: `biped` (Zweibeiner), `quadruped` (Vierbeiner), `flyer` (Flieger), `sp
 .\target\release\blockforge.exe bbmodel wolf.bf
 ```
 
-Das schreibt `wolf.bbmodel` im Format «GeckoLib Animated Model» (braucht das GeckoLib-Plugin in Blockbench). Bones, Würfel, Textur (eingebettet) und Animationen kommen mit, auch Easing und Locators.
+Das schreibt `wolf.bbmodel` im Format «GeckoLib Animated Model» (braucht das GeckoLib-Plugin in Blockbench). Bones, Würfel, Textur (eingebettet), Leuchtmaske und Animationen kommen mit, auch Easing und Locators. Ohne Plugin: `bbmodel wolf.bf --format bedrock`. Das öffnet sich in jedem Blockbench direkt; Easing-Kurven werden dabei in einzelne Schlüsselbilder umgerechnet.
 
 Geprüft mit Blockbench 5.2 und GeckoLib-Plugin: Die Datei öffnet sich, und Blockbench exportiert daraus genau dieselbe `.geo.json` wie blockforge. Die Animationen sind in Blockbench noch nicht einzeln angeschaut.
 
@@ -166,7 +166,9 @@ blockforge compare drache.geo.json vorlage.png --view front@40,45,420,400 --view
 blockforge carve front=v.png side=s.png top=o.png:rot180 --height 44 --cell .5 -o roh
 blockforge vox pilz.vox --bf
 blockforge anim mirror drache.geo.json --clip walk --offset .5        # rechts -> links, halber Takt
-blockforge anim gen wolf.bf --clip walk                               # Lauf/Ruhe/Flug aus Bone-Namen
+blockforge anim gen wolf.bf --clip walk                               # aus Bone-Namen: walk, idle, fly, attack, roar, hurt, death
+blockforge anim simplify wolf.bf --tol 0.25                          # weniger Schlüsselbilder, gleiche Bewegung
+blockforge check wolf.bf --summary                                   # eine Zeile je Animation und Art von Fund
 ```
 
 | Befehl | Was es macht | Blockbench-Gegenstück |

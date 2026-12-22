@@ -297,6 +297,34 @@ pub fn has_errors(d: &[Diag]) -> bool {
     d.iter().any(|x| x.level == Level::Error)
 }
 
+/// One line per finding type (and per clip for animation findings), worst case first within each.
+/// Errors are never folded.
+pub fn summary(diags: &[Diag]) -> Vec<String> {
+    let mut groups: Vec<(&str, String, usize, &Diag)> = Vec::new();
+    let mut out = Vec::new();
+    for d in diags {
+        if d.level == Level::Error {
+            out.push(d.to_string());
+            continue;
+        }
+        let clip = if d.code.starts_with("anim-") { d.msg.split('«').nth(1).and_then(|r| r.split('»').next()).unwrap_or("") } else { "" };
+        // the check itself folds long lists into "noch N weitere"
+        let n = d.msg.split("noch ").nth(1).filter(|r| r.contains(" weitere")).and_then(|r| r.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(1);
+        match groups.iter_mut().find(|g| g.0 == d.code && g.1 == clip) {
+            Some(g) => g.2 += n,
+            None => groups.push((d.code, clip.to_string(), n, d)),
+        }
+    }
+    groups.sort_by(|a, b| a.1.cmp(&b.1));
+    for (code, clip, n, first) in groups {
+        let head = if clip.is_empty() { String::new() } else { format!("{clip}: ") };
+        let short = first.msg.strip_prefix(&format!("Animation «{clip}»")).unwrap_or(&first.msg).trim_start_matches([':', ' ']);
+        let short = short.split(". ").next().unwrap_or(short);
+        out.push(format!("{head}{n}x [{code}] z. B. {short}"));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

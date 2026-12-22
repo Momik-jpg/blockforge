@@ -88,6 +88,18 @@ pub fn find_glow(tex_path: &Path) -> Option<PathBuf> {
     ])
 }
 
+/// Only the model, but with the animations of the file next to a `.geo.json`.
+pub fn load_model(path: &Path) -> anyhow::Result<Model> {
+    let l = crate::load_any(path)?;
+    let mut m = l.model;
+    if path.to_string_lossy().ends_with(".json") && l.tex.is_none() {
+        if let Some(a) = find_animation(path) {
+            crate::import::animations_from_json(&mut m, &serde_json::from_str(&crate::sandbox::read_string(&a)?)?);
+        }
+    }
+    Ok(m)
+}
+
 /// Loads a `.bf` or `.geo.json` with animations, texture and glow layer.
 pub fn load(path: &Path, tex_override: Option<&Path>, anim_override: Option<&Path>) -> anyhow::Result<Scene> {
     let loaded = crate::load_any(path)?;

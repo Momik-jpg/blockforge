@@ -117,3 +117,111 @@ fn vox_reader_parses_minimal_file() {
     let g = voxel::read_vox(&f, 1.0).unwrap();
     assert_eq!(g.count(), 2);
 }
+
+#[test]
+fn simplify_keeps_the_motion_with_far_fewer_keys() {
+    let mut m = blockforge::load(Path::new("templates/quadruped.bf")).unwrap();
+    animtools::generate(&mut m, "walk", 1.0, 1.0).unwrap();
+    animtools::bake(&mut m, Some("walk"), 60.0);
+    let before = m.clone();
+    let (a, b) = animtools::simplify(&mut m, Some("walk"), 0.25);
+    assert!(b * 3 < a, "{a} -> {b}");
+    let clip = |m: &blockforge::model::Model| m.animations.iter().find(|x| x.name == "walk").unwrap().clone();
+    let (x, y) = (clip(&before), clip(&m));
+    for (s, t) in x.tracks.iter().zip(&y.tracks) {
+        for i in 0..=60 {
+            let time = i as f64 / 60.0;
+            let (p, q) = (blockforge::anim::sample(s, time), blockforge::anim::sample(t, time));
+            assert!((0..3).all(|c| (p[c] - q[c]).abs() < 0.26), "{} {time}: {p:?} {q:?}", s.bone);
+        }
+    }
+    // tracks with easings stay untouched
+    let mut e = blockforge::compile("model t\nbone b pivot 0 0 0\ncube c size 2 2 2 at 0 0 0\nanim a length 2\nkey b rot 0 0 0 0\nkey b rot 1 50 0 0 ease easeInOutSine\nkey b rot 2 0 0 0 ease catmullrom").unwrap();
+    assert_eq!(animtools::simplify(&mut e, None, 5.0), (3, 3));
+}
+
+#[test]
+fn one_shot_clips_return_to_rest_and_death_stays_on_the_floor() {
+    let mut m = blockforge::load(Path::new("templates/quadruped.bf")).unwrap();
+    for k in ["attack", "roar", "hurt"] {
+        if animtools::generate(&mut m, k, 1.0, 1.0).is_err() {
+            continue;
+        }
+        let a = m.animations.iter().find(|a| a.name == k).unwrap();
+        for t in &a.tracks {
+            for time in [0.0, 1.0] {
+                assert!(blockforge::anim::sample(t, time).iter().all(|v| v.abs() < 1e-6), "{k} {} bei {time}", t.bone);
+            }
+        }
+    }
+    let m0 = blockforge::compile("model t\nbone root pivot 0 0 0\nbone body parent root pivot 0 8 0\ncube c size 6 6 10 at 0 5 0\nbone head parent body pivot 0 10 -5\ncube h size 4 4 4 at 0 8 -7").unwrap();
+    let mut m = m0.clone();
+    animtools::generate(&mut m, "death", 1.0, 1.0).unwrap();
+    let a = &m.animations[0];
+    assert_eq!(a.loop_mode, blockforge::model::LoopMode::Hold);
+    let rest = geom::bounds(&m0, &Pose::new()).0[1];
+    for i in 0..=24 {
+        let y = geom::bounds(&m, &blockforge::anim::pose_at(a, i as f64 / 24.0)).0[1];
+        assert!((y - rest).abs() < 0.05, "Bild {i}: {y}");
+    }
+}
+
+#[test]
+fn check_finds_loop_seams_and_single_frame_jumps() {
+    let codes = |anim: &str| {
+        let m = blockforge::compile(&format!("model t\ntexture 64x64\nbone b pivot 0 0 0\ncube c size 4 4 4 at 0 0 0\n{anim}")).unwrap();
+        validate::check(&m).iter().map(|d| d.code).collect::<Vec<_>>()
+    };
+    assert!(codes("anim a length 1 loop\nkey b rot 0 0 0 0\nkey b rot 1 0 40 0").contains(&"anim-loop"));
+    assert!(!codes("anim a length 1 loop\nkey b rot 0 0 0 0\nkey b rot 0.5 0 40 0\nkey b rot 1 0 0 0").contains(&"anim-loop"));
+    assert!(codes("anim a length 1\nkey b pos 0 0 0 0\nkey b pos 0.5 0 0 0\nkey b pos 0.5333 0 9 0\nkey b pos 1 0 9 0").contains(&"anim-jump"));
+    assert!(!codes("anim a length 1\nkey b pos 0 0 0 0\nkey b pos 0.5 0 9 0 ease step\nkey b pos 1 0 9 0").contains(&"anim-jump"));
+}
+
+#[test]
+fn bbmodel_keeps_the_glow_layer_and_reads_bezier_curves() {
+    let m = demo();
+    let mut tex = texture::Texture::new(m.tex_w, m.tex_h);
+    material::paint(&m, &mut tex, &[material::parse_rule("*=eye").unwrap()]);
+    // near-black texels of a glow layer count as "not glowing" when it is read again
+    let lit = tex.emit.iter().zip(tex.rgba.chunks(4)).filter(|(e, p)| **e != 0 && p[..3].iter().any(|c| *c > 8)).count();
+    assert!(lit > 0);
+    let v = blockforge::export::bbmodel::to_json(&m, &tex).unwrap();
+    assert_eq!(v["textures"].as_array().unwrap().len(), 2);
+    let back = blockforge::foreign::from_bbmodel(&v).unwrap();
+    let t = back.tex.unwrap();
+    assert_eq!((t.w, t.h), (tex.w, tex.h));
+    assert_eq!(t.emit.iter().filter(|e| **e != 0).count(), lit);
+
+    let m = blockforge::compile("model t\nbone b pivot 0 0 0\ncube c size 2 2 2 at 0 0 0\nanim a length 1\nkey b rot 0 0 0 0\nkey b rot 1 90 0 0").unwrap();
+    let mut v = blockforge::export::bbmodel::to_json(&m, &texture::generate(&m)).unwrap();
+    let id = v["animations"][0]["animators"].as_object().unwrap().keys().next().unwrap().clone();
+    for k in v["animations"][0]["animators"][&id]["keyframes"].as_array_mut().unwrap() {
+        k["interpolation"] = serde_json::json!("bezier");
+        k["bezier_left_time"] = serde_json::json!([-0.5, -0.5, -0.5]);
+        k["bezier_right_time"] = serde_json::json!([0.5, 0.5, 0.5]);
+    }
+    let back = blockforge::foreign::from_bbmodel(&v).unwrap().model;
+    let at = |t: f64| blockforge::anim::sample(&back.animations[0].tracks[0], t)[0];
+    assert!((at(0.5) - 45.0).abs() < 0.1 && at(0.15) < 8.0 && at(0.85) > 82.0, "{} {} {}", at(0.15), at(0.5), at(0.85));
+}
+
+#[test]
+fn keys_after_the_declared_end_do_not_lengthen_a_loop() {
+    let mut m = blockforge::compile("model t\nbone b pivot 0 0 0\ncube c size 2 2 2 at 0 0 0").unwrap();
+    let v = serde_json::json!({ "animations": { "animation.t.a": { "loop": true, "animation_length": 1.0,
+        "bones": { "b": { "rotation": { "0.0": [0, 0, 0], "0.9": [0, 0, 9], "1.1": [0, 0, 11] } } } } } });
+    blockforge::import::animations_from_json(&mut m, &v);
+    let a = &m.animations[0];
+    assert_eq!(a.length, 1.0);
+    let last = a.tracks[0].keys.last().unwrap();
+    assert!((last.time - 1.0).abs() < 1e-9 && (last.value[2] - 10.0).abs() < 1e-6, "{last:?}");
+}
+
+#[test]
+fn summary_folds_warnings_per_clip() {
+    let m = blockforge::compile("model t\ntexture 64x64\nbone b pivot 0 0 0\ncube c size 4 4 4 at 0 0 0\nanim a length 1 loop\nkey b rot 0 0 0 0\nkey b rot 1 0 40 0\nanim z length 1 loop\nkey b rot 0 0 0 0\nkey b rot 1 0 40 0").unwrap();
+    let s = validate::summary(&validate::check(&m));
+    assert_eq!(s.iter().filter(|l| l.contains("[anim-loop]")).count(), 2, "{s:#?}");
+    assert!(s.iter().any(|l| l.starts_with("z: 1x [anim-loop]")), "{s:#?}");
+}

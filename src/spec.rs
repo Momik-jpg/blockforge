@@ -24,7 +24,7 @@ Animation/Textur/Glowmask werden daneben bzw. im assets-Baum gefunden)
 build m.bf [--assets res --modid id]   check m [--json] [--profile umr]   info m [--json]
 render m [--view front,side|sheet] [--cam yaw,pitch] [--zoom 3 --center x,y,z] [--turntable 8]
          [--unlit] [--ao .6] [--transparent] [--aa 2] [--anim walk --time .3] [--pose bone=x,y,z]
-web m | serve m [--lan] | bbmodel m | import m.geo.json | new quadruped wolf
+web m [--cam y,p --zoom z --anim clip] | serve m [--lan] | bbmodel m [--format bedrock] (öffnet ohne Plugin) | import m.geo.json | new quadruped wolf
 bake-ao m [--strength .5 --reach 2.5]            repack m --density 8      (Per-Face-UV, HD)
 paint m --repack 8 --mat "body=scales" --mat "*horn*=horn:#d65a0f" --mat "bauch*@front=plates" [--ao .5]
       Materialien: scales plates horn membrane eye glow claw fur stone wood metal cloth leather flat
@@ -34,7 +34,8 @@ gltf m [-o m.glb] | obj m                         (Blender/three.js/Godot, mit A
 compare m bild.png --view side@0,0,512,400 --view front@512,0,512,400 [--tol 2] [--json]
 carve front=v.png side=s.png top=o.png --height 32 --cell 1 -o ordner --name x   (aus Bildern schnitzen)
 vox modell.vox [--cell 1]                         (MagicaVoxel)
-anim mirror|bake|speed|gen m [--clip walk] [--offset .6] [--fps 20] [--factor 1.5]
+anim mirror|bake|speed|gen|simplify m [--clip walk] [--offset .6] [--fps 20] [--factor 1.5] [--tol .25]   gen: walk idle fly attack roar hurt death
+check m --summary   (je Animation eine Zeile: anim-loop = Schleife ruckt, anim-jump = Sprung in einem Bild, anim-clip, anim-gap, anim-ground)
 java m [--item] [--assets res --modid id] [--id ns:block/x]   (Vanilla-Block/Item-Modell + Anzeige)
 convert ein aus.(geo.json|bbmodel|glb|obj|bf|json|html|png)      (Format aus der Endung)
 edit m [--move dx,dy,dz] [--scale .5] [--rename a=b] [--delete bone] [--parent bone=eltern] [--rotate bone=x,y,z] [--ground]

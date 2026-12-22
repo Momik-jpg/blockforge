@@ -73,12 +73,14 @@ animations are read), Java Edition block/item `.json` (parents and textures reso
 | Edit | `edit m --move/--scale/--rename a=b/--delete bone/--parent bone=p/--rotate bone=x,y,z/--ground` |
 | Clean up | `optimize m` (hidden cubes and faces, safe for animated bones) |
 | Combine parts | `merge base.geo.json part.bf --cut x0,y0,z0,x1,y1,z1 -o dir --name n` |
-| Animate | `anim gen m --clip walk`, `anim mirror m --clip walk --offset .5`, `anim bake`, `anim speed` |
+| Animate | `anim gen m --clip walk`, `anim mirror m --clip walk --offset .5`, `anim bake`, `anim speed`, `anim simplify --tol .25` (fewer keys, same motion). Kinds for `gen`: walk, idle, fly, attack, roar, hurt, death |
+| Check animations | `check m --summary`: loop seams (`anim-loop`), single-frame leaps (`anim-jump`), clipping, gaps, feet below ground; one line per clip |
+| Open in Blockbench | `bbmodel m` (GeckoLib plugin) or `bbmodel m --format bedrock` (no plugin; easings are baked into keys) |
 | Match a reference image | `compare m sheet.png --view front@x,y,w,h --view left@…` (IoU + diff image) |
 | Start from images | `carve front=a.png side=b.png top=c.png:rot180 --height 32` |
 | Ship | `pack m --assets <resources> --modid <id> --id <mob>`, `java m --assets … --modid …` |
 | Convert | `convert in out.(geo.json|bbmodel|glb|obj|bf|json|html|png)` |
-| Other tools | `gltf` (Blender/three.js/Godot, with bones and animations), `obj`, `vox` (MagicaVoxel), `web` (one-file 3D viewer), `serve` (live reload) |
+| Other tools | `gltf` (Blender/three.js/Godot, with bones and animations), `obj`, `vox` (MagicaVoxel), `web --cam yaw,pitch --zoom z --anim clip` (one-file 3D viewer), `serve` (live reload) |
 
 ### Safety and limits
 

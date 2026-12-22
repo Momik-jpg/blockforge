@@ -23,7 +23,7 @@ blockforge ersetzt Blockbench samt Add-ons für alles, was sich als Befehl ausdr
 2. **Prüfen**: `check`, dann `render --view sheet --aa 2` und `render --view viewer --unlit` (so sieht es im Web-Viewer aus).
 3. **Vergleichen**: `compare modell vorlage.png --view front@x,y,b,h --view left@…`. Gibt IoU streng und mit Toleranz, plus Differenzbild (rot = fehlt, blau = zu viel).
 4. **Textur**: `paint --repack 8 --mat … --ao .5` (Per-Face-UV, Material-Rampen, Schatten). Regeln: `bone[.cube][@seite][x0,y0,z0,x1,y1,z1]=material[:#farbe][:zelle]`, die letzte passende Regel gewinnt. `paint --list` zeigt die Materialien.
-5. **Animation**: `anim gen` für einen Start, `anim mirror --offset .5` für Gegenseiten, `render --anim walk --time .25` zum Prüfen.
+5. **Animation**: `anim gen` für einen Start, `anim mirror --offset .5` für Gegenseiten, `render --anim walk --time .25` zum Prüfen. `check --summary` findet Schleifen, die am Ende rucken, und Sprünge in einem einzelnen Bild. `anim simplify` entfernt überflüssige Schlüsselbilder.
 6. **Ausliefern**: `pack --assets <resources> --modid usless_mobs --id <mob>`; `gltf` für Blender, three.js oder Godot.
 
 ## Kamera

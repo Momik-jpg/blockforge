@@ -10,7 +10,7 @@ description: Minecraft/GeckoLib-Modelle ohne Blockbench bauen, rendern, texturie
 3. Nach jeder Änderung `blockforge check` und ein Bild ansehen: `render --view sheet --aa 2 -o a.png`, Details mit `--cam yaw,pitch --zoom 3 --center x,y,z`. Bildnamen wechseln, sonst zeigt die Bildansicht alte Bilder.
 4. Mit Vorlage: `compare modell vorlage.png --view front@… --view left@…`; Ziel ist IoU mit Toleranz, nicht streng. Differenzbild ansehen.
 5. Textur: `paint --repack 8 --mat "*=scales" … --ao .5`. Spezifische Regeln nach den allgemeinen. Augen/Glut mit `eye`/`glow` (setzt Glowmask).
-6. Animation: `anim gen`, `anim mirror`, prüfen mit `render --anim <clip> --time t`.
+6. Animation: `anim gen` (walk, idle, fly, attack, roar, hurt, death), `anim mirror`, `anim simplify`, `check --summary` (Schleifen, Sprünge), prüfen mit `render --anim <clip> --time t`.
 Fremde Modelle (.bbmodel, Java-Block/Item-.json, .vox) direkt als Eingabe nehmen oder mit `convert` umwandeln; `edit`, `optimize` und `tex` statt Handarbeit in Blockbench.
 7. Abgabe: `pack --assets <resources> --modid <id> --id <mob>` (Prüfung muss ok sein), `gltf` für andere Programme.
 

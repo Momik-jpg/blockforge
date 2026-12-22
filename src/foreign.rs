@@ -146,6 +146,46 @@ fn stack(textures: &[(Texture, f64, f64)]) -> (Texture, f64, f64, Vec<f64>) {
 
 // ---------------------------------------------------------------- Blockbench .bbmodel
 
+/// Points between two Blockbench keyframes joined by a bezier curve (handles per axis, in
+/// seconds and value units), every 1/24 s.
+fn bezier_samples(a: &Value, b: &Value) -> Vec<(f64, Vec3)> {
+    let (t0, t1) = (num(&a["time"]), num(&b["time"]));
+    let gap = t1 - t0;
+    let val = |k: &Value, last: bool| {
+        let dp = k["data_points"].get(1).filter(|_| last).unwrap_or(&k["data_points"][0]);
+        [num(&dp["x"]), num(&dp["y"]), num(&dp["z"])]
+    };
+    let (v0, v1) = (val(a, true), val(b, false));
+    let handle = |k: &Value, name: &str, default: f64| -> Vec3 {
+        k.get(name).filter(|x| x.is_array()).map(|x| vec3(Some(x))).unwrap_or([default; 3])
+    };
+    // only a keyframe that is itself bezier has handles; the other end is straight
+    let bez = |k: &Value| k["interpolation"].as_str() == Some("bezier");
+    let (rt, rv) = if bez(a) { (handle(a, "bezier_right_time", 0.1), handle(a, "bezier_right_value", 0.0)) } else { ([0.0; 3], [0.0; 3]) };
+    let (lt, lv) = if bez(b) { (handle(b, "bezier_left_time", -0.1), handle(b, "bezier_left_value", 0.0)) } else { ([0.0; 3], [0.0; 3]) };
+    let cubic = |p: [f64; 4], s: f64| {
+        let r = 1.0 - s;
+        r * r * r * p[0] + 3.0 * r * r * s * p[1] + 3.0 * r * s * s * p[2] + s * s * s * p[3]
+    };
+    let mut out = Vec::new();
+    // a broken file must not turn into millions of samples
+    let n = ((gap * 24.0).ceil() as usize).min(24 * 600);
+    for i in 1..n {
+        let t = t0 + gap * i as f64 / n as f64;
+        let v = [0, 1, 2].map(|c| {
+            let time = [t0, t0 + rt[c].clamp(0.0, gap), t1 + lt[c].clamp(-gap, 0.0), t1];
+            let (mut lo, mut hi) = (0.0, 1.0);
+            for _ in 0..40 {
+                let mid = (lo + hi) / 2.0;
+                if cubic(time, mid) < t { lo = mid } else { hi = mid }
+            }
+            cubic([v0[c], v0[c] + rv[c], v1[c] + lv[c], v1[c]], (lo + hi) / 2.0)
+        });
+        out.push((t, v));
+    }
+    out
+}
+
 pub fn from_bbmodel(v: &Value) -> anyhow::Result<Loaded> {
     let mut notes = Vec::new();
     let format = v["meta"]["model_format"].as_str().unwrap_or("free").to_string();
@@ -157,14 +197,23 @@ pub fn from_bbmodel(v: &Value) -> anyhow::Result<Loaded> {
 
     // textures (embedded data URLs; linked files are reported)
     let mut texs: Vec<(Texture, f64, f64)> = Vec::new();
+    let mut glow: Option<Texture> = None;
+    let mut slot: Vec<usize> = Vec::new(); // texture index in the file -> index in `texs`
     for (i, t) in v["textures"].as_array().into_iter().flatten().enumerate() {
-        let uw = t.get("uv_width").map(num).filter(|x| *x > 0.0).unwrap_or(res_w);
-        let uh = t.get("uv_height").map(num).filter(|x| *x > 0.0).unwrap_or(res_h);
+        let uw = t.get("uv_width").map(num).filter(|x| *x > 0.0).unwrap_or(res_w).clamp(1.0, 16384.0);
+        let uh = t.get("uv_height").map(num).filter(|x| *x > 0.0).unwrap_or(res_h).clamp(1.0, 16384.0);
         let src = t["source"].as_str().unwrap_or("");
         let img = match src.split_once("base64,") {
             Some((_, b64)) => texture::from_base64(b64).ok().and_then(|b| Texture::from_png(&b).ok()),
             None => None,
         };
+        let is_glow = t["name"].as_str().is_some_and(|n| n.trim_end_matches(".png").ends_with("_glowmask"));
+        if is_glow && i > 0 {
+            slot.push(0);
+            glow = img;
+            continue;
+        }
+        slot.push(texs.len());
         match img {
             Some(img) => texs.push((img, uw, uh)),
             None => {
@@ -173,16 +222,27 @@ pub fn from_bbmodel(v: &Value) -> anyhow::Result<Loaded> {
             }
         }
     }
-    let (atlas, tex_w, tex_h, offs) = if texs.is_empty() {
+    let (mut atlas, tex_w, tex_h, offs) = if texs.is_empty() {
         (None, res_w, res_h, vec![0.0])
     } else if texs.len() == 1 {
         let (t, uw, uh) = texs.remove(0);
         (Some(t), uw, uh, vec![0.0])
     } else {
         notes.push(format!("{} Texturen untereinander zu einer zusammengelegt", texs.len()));
+        let total: f64 = texs.iter().map(|t| t.2).sum();
+        anyhow::ensure!(total <= 16384.0, "Texturen zusammen {total} px hoch: zu gross zum Zusammenlegen");
         let (a, w, h, o) = stack(&texs);
         (Some(a), w, h, o)
     };
+    if let (Some(a), Some(g)) = (atlas.as_mut(), &glow) {
+        // with several stacked textures the layer belongs to the first one only
+        if offs.len() == 1 {
+            crate::scene::apply_glow(a, g);
+        } else {
+            notes.push("Glowmask bei mehreren Texturen nicht übernommen".into());
+        }
+    }
+    let offs: Vec<f64> = if slot.is_empty() { offs } else { slot.iter().map(|s| offs.get(*s).copied().unwrap_or(0.0)).collect() };
 
     // groups (new format: "groups" array; old format: inside the outliner)
     let mut group_info: HashMap<String, (String, Vec3, Vec3)> = HashMap::new();
@@ -394,8 +454,19 @@ pub fn from_bbmodel(v: &Value) -> anyhow::Result<Loaded> {
                     continue;
                 }
                 keys.sort_by(|a, b| num(&a["time"]).total_cmp(&num(&b["time"])));
+                let flip = |raw: Vec3| match ch.as_str() {
+                    "rotation" => [-raw[0] + 0.0, -raw[1] + 0.0, raw[2]],
+                    "position" => [-raw[0] + 0.0, raw[1], raw[2]],
+                    _ => raw,
+                };
+                let interp = |k: &Value| k["interpolation"].as_str().unwrap_or("linear").to_string();
                 let mut out = Map::new();
                 for (i, k) in keys.iter().enumerate() {
+                    if i > 0 && interp(keys[i - 1]) != "step" && (interp(keys[i - 1]) == "bezier" || interp(k) == "bezier") {
+                        for (t, v) in bezier_samples(keys[i - 1], k) {
+                            out.insert(format!("{t:.4}"), json!({ "vector": flip(v), "lerp_mode": "linear" }));
+                        }
+                    }
                     let dp = &k["data_points"][0];
                     let raw = [num(&dp["x"]), num(&dp["y"]), num(&dp["z"])];
                     let molang = ["x", "y", "z"].iter().any(|c| dp[*c].as_str().is_some_and(|s| s.trim().parse::<f64>().is_err() && !s.trim().is_empty()));
@@ -403,20 +474,26 @@ pub fn from_bbmodel(v: &Value) -> anyhow::Result<Loaded> {
                         notes.push(format!("{aname}: {bone} {ch} enthält Molang, als 0 übernommen"));
                     }
                     // internal (= Blockbench) -> file space, the reader flips back
-                    let fv = match ch.as_str() {
-                        "rotation" => [-raw[0] + 0.0, -raw[1] + 0.0, raw[2]],
-                        "position" => [-raw[0] + 0.0, raw[1], raw[2]],
-                        _ => raw,
-                    };
+                    let fv = flip(raw);
                     let prev_step = i > 0 && keys[i - 1]["interpolation"].as_str() == Some("step");
                     let ease = if prev_step {
                         "step".to_string()
-                    } else if k["interpolation"].as_str() == Some("catmullrom") {
+                    } else if interp(k) == "bezier" || (i > 0 && interp(keys[i - 1]) == "bezier") {
+                        "linear".into()
+                    } else if interp(k) == "catmullrom" || (i > 0 && interp(keys[i - 1]) == "catmullrom") {
                         "catmullrom".into()
                     } else {
                         k["easing"].as_str().unwrap_or("linear").to_string()
                     };
-                    out.insert(format!("{}", num(&k["time"])), json!({ "vector": fv, "lerp_mode": ease }));
+                    let time = num(&k["time"]);
+                    out.insert(format!("{time}"), json!({ "vector": fv, "lerp_mode": ease }));
+                    // a second data point is a jump: the value right after this moment
+                    if let Some(post) = k["data_points"].get(1) {
+                        let v = [num(&post["x"]), num(&post["y"]), num(&post["z"])];
+                        if v != raw {
+                            out.insert(format!("{:.4}", time + 0.0001), json!({ "vector": flip(v), "lerp_mode": "linear" }));
+                        }
+                    }
                 }
                 chans.insert(ch, Value::Object(out));
             }

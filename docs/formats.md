@@ -727,7 +727,7 @@ The structure follows the BB 5.0 writer/reader [SRC]. **[UNVERIFIED]:** this exa
 3. **GL4 Molang rotation sign.** The GL4 adapter negates only constants. The runtime handling of Molang rotation values in GL4 was not checked.
 4. **Legacy `animated_entity_model` id.** Not present in plugin 4.2.5. Its legacy status is unconfirmed.
 5. **Plugin-specific `.bbmodel` keys.** The serialization of `geckolib_model_type` and of keyframe `easing`/`easingArgs` was not traced in full.
-6. **Minimal `.bbmodel`.** Not opened in a real Blockbench. Smoke-test it.
+6. **`.bbmodel` in a real Blockbench.** Done with 5.2.4: a 322-cube model with 7 clips opens and every sampled pose matches blockforge. `bedrock` opens without a plugin; `geckolib_model` shows a dialog when the plugin is missing. Blockbench rounds key times to 1/`snapping` s when it exports, so blockforge writes a `snapping` that fits the keys.
 7. **GL 5.6-alpha (MC 26.4, branch `main`).** Not checked for format changes. All GL5 facts above are from branch `26.3` (5.5.7).
 8. **Case sensitivity of bone-name lookup** in GL5 animations, and behaviour for animation bones missing from the model.
 9. **Context7** was not used. All facts come from primary sources (GitHub source, the Microsoft Learn schema, the GeckoLib wiki source).

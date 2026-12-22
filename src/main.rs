@@ -37,6 +37,21 @@ struct OutArgs {
     texture: Option<PathBuf>,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum BbFormatArg {
+    Geckolib,
+    Bedrock,
+}
+
+impl From<BbFormatArg> for blockforge::export::bbmodel::BbFormat {
+    fn from(f: BbFormatArg) -> Self {
+        match f {
+            BbFormatArg::Geckolib => Self::Geckolib,
+            BbFormatArg::Bedrock => Self::Bedrock,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Cmd {
     /// .bf -> .geo.json (bricht bei Fehlern aus `check` ab)
@@ -65,6 +80,9 @@ enum Cmd {
         /// Zusätzliche Regeln: umr = UMR-Styleguide (Rig, 1-px-Minimum, Texturgrösse, Kontrast)
         #[arg(long)]
         profile: Option<String>,
+        /// Eine Zeile je Art von Fund und je Animation, statt jeder einzelnen Meldung
+        #[arg(long, conflicts_with = "json")]
+        summary: bool,
     },
     /// Zeigt Bone-Baum, Würfel und Texturbelegung
     Info {
@@ -152,6 +170,9 @@ enum Cmd {
         /// Standard: <modell>.bbmodel neben der Eingabe
         #[arg(short, long)]
         out: Option<PathBuf>,
+        /// geckolib = mit Easing, braucht in Blockbench das GeckoLib-Plugin; bedrock = öffnet ohne Plugin
+        #[arg(long, value_enum, default_value_t = BbFormatArg::Geckolib)]
+        format: BbFormatArg,
     },
     /// Schreibt nur die Textur als PNG (aus den Farben der .bf)
     Texture {
@@ -168,6 +189,15 @@ enum Cmd {
         input: PathBuf,
         #[arg(short, long)]
         out: Option<PathBuf>,
+        /// Startansicht: yaw,pitch in Grad (Standard 35,20), 0,0 = von vorne
+        #[arg(long, allow_hyphen_values = true)]
+        cam: Option<String>,
+        /// Startvergrösserung (1 = ganzes Modell im Bild)
+        #[arg(long, default_value_t = 1.0)]
+        zoom: f64,
+        /// Animation, die beim Öffnen läuft (Standard: die erste)
+        #[arg(long)]
+        anim: Option<String>,
     },
     /// Neue .bf aus einer Vorlage (ohne Vorlage: Liste anzeigen)
     New {
@@ -350,14 +380,14 @@ enum Cmd {
         #[arg(long, default_value_t = 1.0)]
         cell: f64,
     },
-    /// Animations-Werkzeuge: mirror (rechts -> links), bake (lineare Keys), speed, gen (idle/walk/fly erzeugen)
+    /// Animations-Werkzeuge: mirror (rechts -> links), bake (lineare Keys), simplify (weniger Keys), speed, gen (Clips erzeugen)
     Anim {
-        /// mirror, bake, speed oder gen
+        /// mirror, bake, simplify, speed oder gen
         action: String,
         input: PathBuf,
         #[command(flatten)]
         out: OutArgs,
-        /// Nur dieser Clip (gen: idle, walk oder fly)
+        /// Nur dieser Clip (gen: idle, walk, fly, attack, roar, hurt oder death)
         #[arg(long)]
         clip: Option<String>,
         /// mirror: von links nach rechts statt rechts nach links
@@ -369,6 +399,9 @@ enum Cmd {
         /// bake: Keys pro Sekunde
         #[arg(long, default_value_t = 20.0)]
         fps: f64,
+        /// simplify: erlaubte Abweichung in Grad bzw. Pixeln (Skalierung: ein Zehntel davon)
+        #[arg(long, default_value_t = 0.25)]
+        tol: f64,
         /// speed: Faktor (2 = doppelt so schnell)
         #[arg(long, default_value_t = 1.0)]
         factor: f64,
@@ -623,11 +656,18 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Bbmodel { input, out } => {
-            let m = load(&input)?;
-            let tex = texture::for_model(&m, base_dir(&input))?;
-            let v = blockforge::export::bbmodel::to_json(&m, &tex)?;
-            let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}.bbmodel", m.name)));
+        Cmd::Bbmodel { input, out, format } => {
+            let sc = scene::load(&input, None, None)?;
+            for n in &sc.notes {
+                eprintln!("Hinweis: {n}");
+            }
+            let v = blockforge::export::bbmodel::to_json_as(&sc.model, &sc.tex, format.into())?;
+            let path = out.unwrap_or_else(|| base_dir(&input).join(format!("{}.bbmodel", sc.model.name)));
+            anyhow::ensure!(
+                blockforge::sandbox::real_path(&path) != blockforge::sandbox::real_path(&input),
+                "{} würde die Eingabe überschreiben: mit -o ein anderes Ziel angeben",
+                path.display()
+            );
             write_file(&path, &serde_json::to_string(&v)?)?;
             Ok(ExitCode::SUCCESS)
         }
@@ -642,8 +682,8 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Check { input, json, profile } => {
-            let m = load(&input)?;
+        Cmd::Check { input, json, profile, summary } => {
+            let m = scene::load_model(&input)?;
             let mut diags = validate::check(&m);
             match profile.as_deref() {
                 None => {}
@@ -668,8 +708,10 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     "errors": errors, "warnings": diags.len() - errors, "diagnostics": list
                 }))?);
             } else {
-                for d in &diags {
-                    println!("{d}");
+                if summary {
+                    validate::summary(&diags).iter().for_each(|l| println!("{l}"));
+                } else {
+                    diags.iter().for_each(|d| println!("{d}"));
                 }
                 println!("{} Fehler, {} Warnungen", errors, diags.len() - errors);
             }
@@ -684,14 +726,27 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Web { input, out } => {
+        Cmd::Web { input, out, cam, zoom, anim: start } => {
             let sc = scene::load(&input, None, None)?;
             let m = &sc.model;
             let diags = validate::check(m);
             let path = out.unwrap_or_else(|| {
                 input.parent().unwrap_or(Path::new(".")).join(format!("{}.html", m.name))
             });
-            write_file(&path, &web::static_page(m, &diags, Some(&sc.tex)))?;
+            let (yaw, pitch) = match cam.as_deref() {
+                None => (35.0, 20.0),
+                Some(c) => c
+                    .split_once(',')
+                    .and_then(|(y, p)| Some((y.trim().parse::<f64>().ok()?, p.trim().parse::<f64>().ok()?)))
+                    .filter(|(y, p)| y.is_finite() && p.is_finite())
+                    .ok_or_else(|| anyhow::anyhow!("--cam «{c}»: erwartet yaw,pitch, z. B. -20,12"))?,
+            };
+            anyhow::ensure!(zoom.is_finite() && zoom > 0.0, "--zoom muss grösser als 0 sein");
+            if let Some(a) = &start {
+                anyhow::ensure!(m.animations.iter().any(|x| x.name == *a), "Animation «{a}» gibt es nicht");
+            }
+            let view = web::Start { yaw, pitch: pitch.clamp(-89.0, 89.0), zoom, anim: start };
+            write_file(&path, &web::static_page_with(m, &diags, Some(&sc.tex), &view))?;
             println!("Im Browser öffnen: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
@@ -1026,19 +1081,33 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let dir = out.out.clone().unwrap_or_else(|| base_dir(&input).to_path_buf());
             save_out(&sc, &dir, &name, out.bf)
         }
-        Cmd::Anim { action, input, out, clip, from_left, offset, fps, factor, length, amp } => {
+        Cmd::Anim { action, input, out, clip, from_left, offset, fps, tol, factor, length, amp } => {
             let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
+            anyhow::ensure!(factor.is_finite() && factor > 0.0, "--factor muss grösser als 0 sein");
+            anyhow::ensure!(length.is_finite() && (0.05..=600.0).contains(&length), "--length: 0.05 bis 600 Sekunden");
+            anyhow::ensure!((1.0..=240.0).contains(&fps), "--fps: 1 bis 240");
+            anyhow::ensure!(tol.is_finite() && tol >= 0.0, "--tol darf nicht negativ sein");
+            if let Some(c) = clip.as_deref().filter(|_| action != "gen") {
+                anyhow::ensure!(sc.model.animations.iter().any(|a| a.name == c), "Animation «{c}» gibt es nicht");
+            }
             let n = match action.as_str() {
                 "mirror" => blockforge::animtools::mirror(&mut sc.model, clip.as_deref(), !from_left, offset),
                 "bake" => blockforge::animtools::bake(&mut sc.model, clip.as_deref(), fps),
+                "simplify" => {
+                    let (before, after) = blockforge::animtools::simplify(&mut sc.model, clip.as_deref(), tol);
+                    println!("{before} Schlüsselbilder -> {after}");
+                    before - after
+                }
                 "speed" => blockforge::animtools::speed(&mut sc.model, clip.as_deref(), factor),
                 "gen" => {
-                    let kind = clip.clone().ok_or_else(|| anyhow::anyhow!("gen braucht --clip idle, walk oder fly"))?;
+                    let kind = clip.clone().ok_or_else(|| anyhow::anyhow!("gen braucht --clip idle, walk, fly, attack, roar, hurt oder death"))?;
                     blockforge::animtools::generate(&mut sc.model, &kind, length, amp)?
                 }
-                o => anyhow::bail!("Aktion «{o}» unbekannt (mirror, bake, speed, gen)"),
+                o => anyhow::bail!("Aktion «{o}» unbekannt (mirror, bake, simplify, speed, gen)"),
             };
-            println!("{action}: {n} Spuren/Clips geändert");
+            if action != "simplify" {
+                println!("{action}: {n} Spuren/Clips geändert");
+            }
             finish(&sc, &input, &out, "anim")
         }
         Cmd::Spec => {

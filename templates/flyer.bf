@@ -2,17 +2,17 @@
 
 model flyer
 texture 64x64
-style noise 0.12 edge 0.3
+style noise 0.12 edge 0.3 shade 1
 
 bone body pivot 0 11 0
   cube body size 6 6 10 at 0 8 0
-  paint body #4a4a5a
+  paint body #6a6a80
 
 bone head parent body pivot 0 13 -5
   cube skull size 6 6 6 on body.body front align top
   cube beak size 2 2 3 on head.skull front
-  paint head #5a5a6a
-  paint head.beak #d0a040
+  paint head #7a7a90
+  paint head.beak #f0c050
 
 bone right_wing parent body pivot 3 13 0
   cube wing size 12 1 8 on body.body +x align top

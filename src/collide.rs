@@ -313,6 +313,67 @@ pub fn detached(m: &Model) -> Vec<Diag> {
     d
 }
 
+/// Jumps in a clip: a loop whose end does not meet its start, and single frames in which a part
+/// leaps although it hardly moves before and after. Intended jumps (`ease step`) and scaling
+/// (sparks, flames) are left out.
+fn smoothness(m: &Model) -> Vec<Diag> {
+    const FPS: f64 = 30.0;
+    let mut d = Vec::new();
+    for a in &m.animations {
+        let mut a = a.clone();
+        a.tracks.retain(|t| t.channel != crate::model::Channel::Scale && t.keys.iter().all(|k| k.ease != "step"));
+        if a.tracks.is_empty() || a.length <= 0.0 {
+            continue;
+        }
+        // farthest corner movement per bone between two poses
+        let corners = |t: f64| -> Vec<Vec<Vec3>> {
+            let mats = bone_matrices(m, &anim::pose_raw(&a, t));
+            m.bones.iter().enumerate().map(|(bi, b)| (0..b.cubes.len()).flat_map(|ci| cube_corners(m, &mats, bi, ci)).collect()).collect()
+        };
+        let moved = |p: &[Vec<Vec3>], q: &[Vec<Vec3>]| -> Vec<f64> {
+            p.iter().zip(q).map(|(x, y)| x.iter().zip(y).map(|(u, v)| len(sub(*u, *v))).fold(0.0, f64::max)).collect()
+        };
+        let top = |v: &[f64]| v.iter().copied().enumerate().max_by(|x, y| x.1.total_cmp(&y.1));
+        if a.loop_mode == crate::model::LoopMode::Loop {
+            if let Some((bi, px)) = top(&moved(&corners(0.0), &corners(a.length))).filter(|x| x.1 > 0.25) {
+                d.push(Diag {
+                    level: Level::Warn,
+                    line: a.line,
+                    code: "anim-loop",
+                    msg: format!("Animation «{}»: Ende und Anfang passen nicht zusammen, {} springt {px:.1} px. Das letzte Schlüsselbild gleich wie das erste setzen.", a.name, m.bones[bi].name),
+                });
+            }
+        }
+        let n = ((a.length * FPS).round() as usize).clamp(4, 1200);
+        let mut prev = corners(0.0);
+        let steps: Vec<Vec<f64>> = (1..=n)
+            .map(|i| {
+                let now = corners(a.length * i as f64 / n as f64);
+                let v = moved(&prev, &now);
+                prev = now;
+                v
+            })
+            .collect();
+        let mut worst: Option<(f64, usize, usize)> = None;
+        for i in 1..n.saturating_sub(1) {
+            for (bi, s) in steps[i].iter().enumerate() {
+                if *s > 2.0 && *s > 5.0 * steps[i - 1][bi].max(steps[i + 1][bi]) && worst.is_none_or(|w| *s > w.0) {
+                    worst = Some((*s, i, bi));
+                }
+            }
+        }
+        if let Some((px, i, bi)) = worst {
+            d.push(Diag {
+                level: Level::Warn,
+                line: a.line,
+                code: "anim-jump",
+                msg: format!("Animation «{}» bei {:.2} s: {} springt in einem Bild {px:.1} px. Ein Schlüsselbild dazwischen setzen oder «ease step», falls gewollt.", a.name, a.length * i as f64 / n as f64, m.bones[bi].name),
+            });
+        }
+    }
+    d
+}
+
 pub fn check(m: &Model) -> Vec<Diag> {
     let mut d = rest_gaps(m);
     d.extend(detached(m));
@@ -349,6 +410,7 @@ pub fn check(m: &Model) -> Vec<Diag> {
         format!("{}.{}", m.bones[*bi].name, m.bones[*bi].cubes[*ci].name)
     };
 
+    d.extend(smoothness(m));
     let joint_faces = joints(m);
     let rest_parts = parts(m, &Pose::new());
     let hidden = hidden_corners(m, &rest_parts);

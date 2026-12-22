@@ -448,6 +448,12 @@ pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
                 Stmt::Bone { name: n, parent, pivot, rotation, color }
             }
             "cube" => Stmt::Cube(parse_cube(&mut t)?),
+            "rod" | "sphere" | "cylinder" => {
+                for c in parse_shape(&mut t, kw)? {
+                    out.push(Line { no, stmt: Stmt::Cube(c) });
+                }
+                continue;
+            }
             "mirror" => {
                 let src = name(&mut t, "Quell-Bone")?;
                 match t.next() {
@@ -767,4 +773,148 @@ mod tests {
         assert_eq!(l[0].stmt, Stmt::Mirror { src: "right_arm".into(), dst: "left_arm".into() });
         assert!(parse("mirror a b").is_err());
     }
+}
+
+fn shape_cube(name: String, from: Vec3, size: Vec3, color: Option<Rgb>, inflate: f64) -> CubeStmt {
+    CubeStmt {
+        name,
+        size,
+        place: Place::From(from),
+        inflate,
+        rotation: [0.0; 3],
+        pivot: None,
+        uv: None,
+        mirror: false,
+        color,
+        faces: Vec::new(),
+    }
+}
+
+/// Octagon cross-section from three boxes (half sizes along the two cross axes):
+/// two long rectangles and a square that fills the diagonal edges. The 2nd and 3rd box are
+/// shortened by `INSET` per step at both ends so no two caps lie in one plane (z-fighting).
+const OCTA: [(f64, f64); 3] = [(0.924, 0.383), (0.383, 0.924), (0.653, 0.653)];
+const INSET: f64 = 0.05;
+
+/// Shape generators (Blockbench "shape generator" plugins), expanded into plain cubes:
+/// - `rod <name> from x y z to x y z [thick t] [color #rgb] [inflate f]`: one cube from A to B,
+///   rotated to point along the line (e.g. bones, spikes, wing fingers)
+/// - `sphere <name> at cx cy cz radius r [step s] [color …]`: without step a smooth rounded gem
+///   (middle octagon + two smaller caps, 9 cubes); with step octagonal slabs every `step` pixels
+/// - `cylinder <name> at x y z radius r height h [axis x|y|z] [color …]`: octagonal prism, `at` = centre of the base
+fn parse_shape(t: &mut Toks, kw: &str) -> Result<Vec<CubeStmt>, BfError> {
+    let line = t.line;
+    let n = name(t, "Name")?;
+    let (mut a, mut b, mut at) = (None, None, None);
+    let (mut thick, mut radius, mut height, mut step, mut axis) = (1.0, None, None, 0.0, 1usize);
+    let (mut color, mut inflate) = (None, 0.0);
+    while let Some(k) = t.next() {
+        match k {
+            "from" => a = Some(t.vec3("from")?),
+            "to" => b = Some(t.vec3("to")?),
+            "at" => at = Some(t.vec3("at")?),
+            "thick" => thick = t.num("thick")?,
+            "radius" => radius = Some(t.num("radius")?),
+            "height" => height = Some(t.num("height")?),
+            "step" => step = t.num("step")?.max(0.1),
+            "axis" => {
+                axis = match t.word("Achse")? {
+                    "x" => 0,
+                    "y" => 1,
+                    "z" => 2,
+                    o => return err(line, format!("Achse «{o}»: x, y oder z")),
+                }
+            }
+            "color" => color = Some(parse_color(t.word("Farbe")?, line)?),
+            "inflate" => inflate = t.num("inflate")?,
+            o => return err(line, format!("unbekannte {kw}-Option «{o}»")),
+        }
+    }
+    let mut out = Vec::new();
+    match kw {
+        "rod" => {
+            let (Some(a), Some(b)) = (a, b) else { return err(line, "rod braucht from x y z to x y z") };
+            let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            if l < 1e-9 {
+                return err(line, "rod: from und to sind derselbe Punkt");
+            }
+            let u = [d[0] / l, d[1] / l, d[2] / l];
+            // local +z -> u with R = Rz*Ry*Rx and rz = 0: u = (sin ry cos rx, -sin rx, cos ry cos rx)
+            let rx = (-u[1]).asin().to_degrees();
+            let ry = u[0].atan2(u[2]).to_degrees();
+            let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
+            let mut c = shape_cube(n, [mid[0] - thick / 2.0, mid[1] - thick / 2.0, mid[2] - l / 2.0], [thick, thick, l], color, inflate);
+            c.rotation = [round6(rx), round6(ry), 0.0];
+            c.pivot = Some(mid);
+            out.push(c);
+        }
+        "sphere" => {
+            let (Some(c), Some(r)) = (at, radius) else { return err(line, "sphere braucht at x y z radius r") };
+            if step <= 0.0 {
+                // rounded gem: full octagon in the middle, narrower octagons as caps
+                let mid = 0.58 * r;
+                let slabs = [(-mid, mid, r), (mid, r, 0.72 * r), (-r, -mid, 0.72 * r)];
+                for (i, (y0, y1, rho)) in slabs.into_iter().enumerate() {
+                    for (k, (ha, hb)) in OCTA.iter().enumerate() {
+                        let (wx, wz) = (2.0 * rho * ha, 2.0 * rho * hb);
+                        let e = INSET * k as f64;
+                        out.push(shape_cube(
+                            format!("{n}_{i}_{k}"),
+                            [c[0] - wx / 2.0, c[1] + y0 + e, c[2] - wz / 2.0],
+                            [round6(wx), round6(y1 - y0 - 2.0 * e), round6(wz)],
+                            color,
+                            inflate,
+                        ));
+                    }
+                }
+                return Ok(out);
+            }
+            let layers = ((2.0 * r) / step).round().max(1.0);
+            if layers > 256.0 {
+                return err(line, format!("sphere: {layers} Schichten sind zu viele (höchstens 256), step grösser wählen"));
+            }
+            let layers = layers as usize;
+            let h = 2.0 * r / layers as f64;
+            for i in 0..layers {
+                let ymid = -r + (i as f64 + 0.5) * h;
+                let rho = (r * r - ymid * ymid).max(0.0).sqrt();
+                if rho < 0.05 {
+                    continue;
+                }
+                for (k, (ha, hb)) in OCTA.iter().enumerate() {
+                    let (wx, wz) = (2.0 * rho * ha, 2.0 * rho * hb);
+                    let e = INSET * k as f64;
+                    out.push(shape_cube(
+                        format!("{n}_{i}_{k}"),
+                        [c[0] - wx / 2.0, c[1] - r + i as f64 * h + e, c[2] - wz / 2.0],
+                        [round6(wx), round6(h - 2.0 * e), round6(wz)],
+                        color,
+                        inflate,
+                    ));
+                }
+            }
+        }
+        _ => {
+            let (Some(c), Some(r), Some(hh)) = (at, radius, height) else {
+                return err(line, "cylinder braucht at x y z radius r height h");
+            };
+            for (k, (ha, hb)) in OCTA.iter().enumerate() {
+                let (p, q) = (2.0 * r * ha, 2.0 * r * hb);
+                let e = INSET * k as f64;
+                let l = hh - 2.0 * e;
+                let (from, size) = match axis {
+                    0 => ([c[0] + e, c[1] - p / 2.0, c[2] - q / 2.0], [l, p, q]),
+                    2 => ([c[0] - p / 2.0, c[1] - q / 2.0, c[2] + e], [p, q, l]),
+                    _ => ([c[0] - p / 2.0, c[1] + e, c[2] - q / 2.0], [p, l, q]),
+                };
+                out.push(shape_cube(format!("{n}_{k}"), from, size.map(round6), color, inflate));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn round6(v: f64) -> f64 {
+    (v * 1_000_000.0).round() / 1_000_000.0 + 0.0
 }

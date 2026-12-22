@@ -7,16 +7,20 @@
 //! Nothing is sent anywhere; the server only reads and writes local files.
 
 use std::io::{BufRead, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
 use crate::model::Model;
+use crate::sandbox::{normalize, real_path, within};
 use crate::render::{self, BonePose, Pose};
 use crate::{build, texture, validate};
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const README: &str = include_str!("../README.md");
+const WERKSTATT: [&str; 20] = [
+    "render", "bake-ao", "repack", "paint", "merge", "pack", "gltf", "obj", "compare", "carve", "vox", "anim", "java", "convert", "edit", "optimize", "tex", "import", "web", "bbmodel",
+];
 
 /// syntax topics: (name, README heading it starts at)
 const TOPICS: &[(&str, &str)] = &[
@@ -41,7 +45,10 @@ const INSTRUCTIONS: &str = "blockforge baut Minecraft-GeckoLib-Modelle aus .bf-T
 Ablauf: zuerst `syntax` lesen, für einen schnellen Start eine Vorlage über `template` holen, \
 dann .bf schreiben (eigene Datei-Werkzeuge oder `source`), mit `check` prüfen (Warnungen nennen Zeile und Abhilfe), \
 mit `preview` ansehen: `focus` für Details wie das Gesicht, `anim` + `frames` für ganze Bewegungen, \
-`compare_file`/`compare_source` für vorher/nachher. Am Ende `build`. Koordinaten wie Blockbench: Pixel, Y oben, front = -z, rechte Seite des Mobs = +x.";
+`compare_file`/`compare_source` für vorher/nachher. Am Ende `build`. Für alles Weitere (Studio-Render, AO backen, UVs neu packen, Materialien malen, \
+Teile zusammenbauen, Spielpaket, glTF/OBJ, Java-Block/Item, Umwandeln, Bearbeiten, Optimieren, Farbvarianten, \
+Bildvergleich, Schnitzen aus Ansichten, .vox, Animationen spiegeln/erzeugen; Eingaben auch .bbmodel und Java-Modelle) \
+zuerst `spec` lesen, dann `werkstatt` mit command + args aufrufen. Koordinaten wie Blockbench: Pixel, Y oben, front = -z, rechte Seite des Mobs = +x.";
 
 pub fn run(root: &Path) -> anyhow::Result<()> {
     let root = normalize(&std::path::absolute(root)?);
@@ -88,7 +95,7 @@ fn handle(root: &Path, msg: &Value) -> Option<Value> {
             let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match name {
-                "syntax" | "template" | "check" | "info" | "preview" | "build" => Ok(call(root, name, &args)),
+                "syntax" | "template" | "check" | "info" | "preview" | "build" | "spec" | "werkstatt" => Ok(call(root, name, &args)),
                 _ => Err((-32602, format!("Unbekanntes Werkzeug «{name}»"))),
             }
         }
@@ -172,6 +179,25 @@ fn tools() -> Value {
                 }
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false }
+        },
+        {
+            "name": "spec",
+            "description": "Kurze Referenz aller Werkstatt-Befehle (render, bake-ao, repack, paint, merge, pack, gltf, obj, compare, carve, vox, anim, java, convert, edit, optimize, tex, import, web, bbmodel) und der Formen rod/sphere/cylinder. Liest auch .bbmodel und Java-Block/Item-Modelle.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "werkstatt",
+            "description": "Führt einen Werkstatt-Befehl aus, genau wie auf der Kommandozeile (siehe spec). Alle Pfade müssen im Wurzelordner liegen. Bei render wird das Bild mitgeliefert.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["command"],
+                "properties": {
+                    "command": { "type": "string", "enum": WERKSTATT },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "Argumente wie auf der Kommandozeile, z. B. [\"drache.geo.json\", \"--view\", \"sheet\", \"-o\", \"bild.png\"]" }
+                }
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false }
         }
     ])
 }
@@ -199,30 +225,10 @@ fn call(root: &Path, name: &str, args: &Value) -> Value {
     }
 }
 
-/// Lexically resolves `.` and `..` (works for paths that don't exist yet).
-fn normalize(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
-        match c {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
 /// Resolves a user path against `root` and refuses anything outside it.
 fn inside(root: &Path, p: &str) -> anyhow::Result<PathBuf> {
     let raw = Path::new(p);
     let full = normalize(&if raw.is_absolute() { raw.to_path_buf() } else { root.join(raw) });
-    let lower = |x: &Path| x.to_string_lossy().to_lowercase().replace('/', "\\");
-    let within = |f: &Path, r: &Path| {
-        let (f, r) = (lower(f), lower(r));
-        f == r || f.starts_with(&format!("{}\\", r.trim_end_matches('\\')))
-    };
     // second check on the real location, so a symlink inside the folder cannot lead out of it
     let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     if within(&full, root) && within(&real_path(&full), &real_root) {
@@ -230,27 +236,6 @@ fn inside(root: &Path, p: &str) -> anyhow::Result<PathBuf> {
     } else {
         anyhow::bail!("Pfad {} liegt ausserhalb des erlaubten Ordners {}", full.display(), root.display())
     }
-}
-
-/// The real location of a path with all symlinks resolved; for a file that does not exist yet,
-/// its nearest existing folder is resolved and the rest appended.
-fn real_path(p: &Path) -> PathBuf {
-    let mut existing = p.to_path_buf();
-    let mut rest = Vec::new();
-    while !existing.exists() {
-        match (existing.file_name().map(|n| n.to_os_string()), existing.parent()) {
-            (Some(n), Some(parent)) => {
-                rest.push(n);
-                existing = parent.to_path_buf();
-            }
-            _ => return p.to_path_buf(),
-        }
-    }
-    let mut out = std::fs::canonicalize(&existing).unwrap_or(existing);
-    for n in rest.iter().rev() {
-        out.push(n);
-    }
-    out
 }
 
 /// A `texture … file …` must not reach outside the folder either.
@@ -431,8 +416,82 @@ fn call_inner(root: &Path, name: &str, args: &Value) -> anyhow::Result<Value> {
             let list: Vec<String> = written.iter().map(|p| p.display().to_string()).collect();
             Ok(ok(vec![text(format!("Geschrieben:\n{}", list.join("\n")))], Some(json!({ "written": list }))))
         }
+        "spec" => Ok(ok(vec![text(crate::spec::TEXT)], None)),
+        "werkstatt" => werkstatt(root, args),
         _ => anyhow::bail!("Unbekanntes Werkzeug"),
     }
+}
+
+/// Strips `name=` prefixes and `@crop` / `:flip` suffixes so the path part can be checked.
+fn path_part(a: &str) -> &str {
+    let a = match a.split_once('=') {
+        Some((k, v)) if !k.contains('/') && !k.contains('\\') => v,
+        _ => a,
+    };
+    let a = a.split('@').next().unwrap_or(a);
+    match a.rsplit_once(':') {
+        Some((p, f)) if ["flipx", "flipy", "rot180"].contains(&f) => p,
+        _ => a,
+    }
+}
+
+fn werkstatt(root: &Path, args: &Value) -> anyhow::Result<Value> {
+    let cmd = args.get("command").and_then(|c| c.as_str()).unwrap_or("");
+    if !WERKSTATT.contains(&cmd) {
+        anyhow::bail!("command muss eines von {} sein", WERKSTATT.join(", "));
+    }
+    let list: Vec<String> = match args.get("args") {
+        Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(String::from).unwrap_or_else(|| x.to_string())).collect(),
+        _ => Vec::new(),
+    };
+    // every argument that looks like a path must stay inside the root
+    let mut out_png: Option<PathBuf> = None;
+    for (i, a) in list.iter().enumerate() {
+        if a.starts_with('-') && !a.starts_with("--") && a.len() > 2 && a[1..].parse::<f64>().is_ok() {
+            continue; // negative number
+        }
+        let a = match a.split_once('=') {
+            Some((flag, v)) if flag.starts_with("--") => v,
+            _ if a.starts_with('-') => continue,
+            _ => a.as_str(),
+        };
+        let p = path_part(a);
+        let looks = p.contains('/') || p.contains('\\') || p.contains("..") || Path::new(p).is_absolute() || Path::new(p).extension().is_some_and(|e| { let e = e.to_string_lossy(); e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()) && e.chars().any(|c| c.is_ascii_alphabetic()) });
+        if looks && !p.is_empty() {
+            let full = inside(root, p)?;
+            let prev = if i > 0 { list[i - 1].as_str() } else { "" };
+            let is_out = (cmd == "render" && (prev == "-o" || prev == "--out")) || (cmd == "convert" && i > 0 && !prev.starts_with('-'));
+            if is_out && p.ends_with(".png") {
+                out_png = Some(full);
+            }
+        }
+    }
+    let exe = std::env::current_exe()?;
+        // the child enforces the same root for every file it touches (linked textures, parents, …)
+    let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let res = std::process::Command::new(exe)
+        .arg(cmd)
+        .args(&list)
+        .current_dir(root)
+        .env(crate::sandbox::ENV, &real_root)
+        .output()?;
+    let mut s = String::from_utf8_lossy(&res.stdout).into_owned();
+    let e = String::from_utf8_lossy(&res.stderr);
+    if !e.trim().is_empty() {
+        s.push_str(&e);
+    }
+    if !res.status.success() {
+        return Ok(fail(if s.trim().is_empty() { format!("{cmd} fehlgeschlagen") } else { s }));
+    }
+    let mut content = Vec::new();
+    if let Some(p) = out_png
+        && let Ok(bytes) = std::fs::read(&p)
+        && bytes.len() < 8 << 20
+    {
+        content.push(json!({ "type": "image", "data": texture::to_base64(&bytes), "mimeType": "image/png" }));
+    }
+    content.push(text(if s.trim().is_empty() { "ok".to_string() } else { s }));
+    Ok(ok(content, None))
 }
 
 pub fn info_json(m: &Model) -> Value {
@@ -497,7 +556,7 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_string())
             .collect();
-        assert_eq!(names, ["syntax", "template", "check", "info", "preview", "build"]);
+        assert_eq!(names, ["syntax", "template", "check", "info", "preview", "build", "spec", "werkstatt"]);
         // notification: no reply
         assert!(handle(&root(), &json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         assert_eq!(rpc("nope", json!({}))["error"]["code"], -32601);

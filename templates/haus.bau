@@ -1,0 +1,83 @@
+# Fachwerkhaus: Sockel, Rahmen, Dach mit Überstand, Kamin, Fenster mit Läden, Einrichtung.
+plan haus size 19 20 17 ground 1
+
+block putz    = calcite
+block balken  = stripped_spruce_log
+block sockel  = cobblestone*5|mossy_cobblestone
+let x0 = 4
+let x1 = 14
+let z0 = 4
+let z1 = 12
+
+box 0 -1 0 18 -1 16 dirt
+box 0 0 0 18 0 16 grass_block
+box {x0-1} 0 {z0-1} {x1+1} 0 {z1+1} sockel
+box {x0} 0 {z0} {x1} 0 {z1} spruce_planks
+
+# Wände mit Rahmen, oben eine Kammer
+box {x0} 1 {z0} {x1} 8 {z1} putz walls
+box {x0} 1 {z0} {x1} 1 {z1} sockel walls
+box {x0} 5 {z0} {x1} 5 {z1} dark_oak_planks
+box {x0} 1 {z0} {x1} 8 {z1} balken corners
+repeat i 0 1
+  let x = x0+3+i*4
+  box {x} 1 {z0} {x} 8 {z0} balken
+  box {x} 1 {z1} {x} 8 {z1} balken
+end
+box {x0-1} 5 {z0} {x1+1} 5 {z0} stripped_spruce_log[axis=x]
+box {x0-1} 5 {z1} {x1+1} 5 {z1} stripped_spruce_log[axis=x]
+
+# Fenster mit Läden, unten und oben
+part fenster x y z seite
+  box {x} {y} {z} {x} {y+1} {z} glass_pane
+  if seite == 0
+    put {x} {y+2} {z-1} spruce_trapdoor[facing=north,half=bottom,open=false]
+  else
+    put {x} {y+2} {z+1} spruce_trapdoor[facing=south,half=bottom,open=false]
+  end
+end
+repeat i 0 2
+  let x = x0+1+i*4
+  use fenster {x} 6 {z0} 0
+  use fenster {x} 6 {z1} 1
+  use fenster {x} 2 {z0} 0
+end
+use fenster {x0+1} 2 {z1} 1
+use fenster {x0+9} 2 {z1} 1
+box {x0} 2 {z0+4} {x0} 3 {z0+4} glass_pane
+box {x0} 6 {z0+4} {x0} 7 {z0+4} glass_pane
+
+roof {x0} 9 {z0} {x1} {z1} dark_oak axis x over 1 gable putz trim spruce
+
+# Kamin aussen im Osten
+box {x1+1} 0 {z0+3} {x1+2} 14 {z0+5} sockel
+box {x1+1} 15 {z0+4} {x1+2} 15 {z0+4} cobblestone_wall
+box {x1} 1 {z0+4} {x1} 2 {z0+4} air
+put {x1+1} 1 {z0+4} campfire
+box {x1+1} 2 {z0+4} {x1+1} 14 {z0+4} air
+
+# Tür, Stufe, Vordach
+clear {x0+5} 1 {z1} {x0+5} 2 {z1}
+door {x0+5} 1 {z1} south spruce_door
+stairs {x0+5} 0 {z1+2} north cobblestone count 1
+box {x0+4} 4 {z1+1} {x0+6} 4 {z1+2} dark_oak_slab
+box {x0+4} 1 {z1+2} {x0+4} 3 {z1+2} spruce_fence
+box {x0+6} 1 {z1+2} {x0+6} 3 {z1+2} spruce_fence
+
+# Einrichtung
+put {x0+1} 1 {z0+1} crafting_table
+put {x0+2} 1 {z0+1} furnace[facing=south]
+put {x0+3} 1 {z0+1} chest[facing=south]
+loot {x0+3} 1 {z0+1} chests/village/village_plains_house
+put {x0+5} 4 {z0+4} lantern[hanging=true]
+put {x0+9} 1 {z0+2} spruce_stairs[facing=east]
+put {x0+7} 1 {z0+2} spruce_fence
+put {x0+7} 2 {z0+2} spruce_pressure_plate
+box {x0+1} 1 {z1-1} {x0+1} 5 {z1-1} ladder[facing=east]
+put {x0+7} 6 {z0+2} red_bed[facing=east,part=foot]
+put {x0+8} 6 {z0+2} red_bed[facing=east,part=head]
+box {x0+1} 9 {z0+4} {x1-1} 9 {z0+4} stripped_spruce_log[axis=x]   # Dachbalken
+put {x0+5} 8 {z0+4} lantern[hanging=true]
+
+road {x0+5} {z1+3} {x0+5} 16 dirt_path width 2
+scatter 0 0 18 16 grass*5|dandelion density .12 on grass_block

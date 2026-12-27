@@ -8,6 +8,7 @@
 //! if i%2==0 … else … end
 //! part säule x z … end           a reusable block with parameters
 //! use säule 3 {r}
+//! include umr/teile            parts from an add-on
 //! ```
 
 use std::collections::HashMap;
@@ -21,6 +22,7 @@ pub struct Src {
     pub text: String,
 }
 
+/// Languages share one mechanism; `include` lines carry the line number of the include.
 const MAX_LINES: usize = 200_000;
 const MAX_DEPTH: usize = 32;
 
@@ -119,6 +121,12 @@ fn run(lines: &[Src], vars: &mut Vars, parts: &mut HashMap<String, std::rc::Rc<P
                 let body = if yes { &lines[i + 1..mid] } else { &lines[(mid + 1).min(end)..end] };
                 run(body, vars, parts, out, depth + 1)?;
                 i = end;
+            }
+            "include" => {
+                let n = l.text.trim_start()[7..].trim();
+                let (_, text) = crate::addon::file("parts", n).map_err(|e| BfError { line: l.no, msg: format!("{e:#}") })?;
+                let inner: Vec<Src> = text.lines().map(|t| Src { no: l.no, text: strip_comment(t).trim_end().to_string() }).filter(|t| !t.text.trim().is_empty()).collect();
+                run(&inner, vars, parts, out, depth + 1)?;
             }
             "part" => {
                 let (end, _) = block_end(lines, i)?;

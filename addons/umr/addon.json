@@ -1,0 +1,105 @@
+{
+  "name": "umr",
+  "version": "1.0",
+  "about": "Regeln und Farben für UMR: eckig, wenige grosse Blöcke, Gesicht passt zum Tier",
+  "author": "Andrin Maag (Momik)",
+  "license": "PolyForm Noncommercial 1.0.0",
+  "profiles": {
+    "mob": {
+      "min_bones_per_cube": 0.4,
+      "min_cube": 1,
+      "max_cubes": 60,
+      "texture_max": 256,
+      "power_of_two": true,
+      "confetti_max": 2.0,
+      "eyes_flush": 0.5,
+      "slits": true,
+      "clips": [
+        "*idle*",
+        "*walk*"
+      ]
+    },
+    "boss": {
+      "min_cube": 0.5,
+      "max_cubes": 220,
+      "texture_max": 512,
+      "power_of_two": true,
+      "confetti_max": 2.0,
+      "slits": true,
+      "clips": [
+        "*idle*",
+        "*walk*",
+        "*attack*"
+      ]
+    },
+    "krone": {
+      "max_cubes": 60,
+      "texture_max": 128,
+      "max_colors": 24,
+      "confetti_max": 1.0
+    }
+  },
+  "palettes": {
+    "gold": [
+      "#6b3d10",
+      "#b5781e",
+      "#e8b93a",
+      "#fbe58a"
+    ],
+    "netherite": [
+      "#1c191b",
+      "#322d30",
+      "#4a4448",
+      "#6d666a"
+    ],
+    "eis": [
+      "#24476b",
+      "#4c86ad",
+      "#93c9dd",
+      "#e6f7fa"
+    ],
+    "verdorben": [
+      "#1a1420",
+      "#3b2745",
+      "#6a4378",
+      "#a978b0"
+    ]
+  },
+  "materials": {
+    "tier": [
+      "*=fur",
+      "*horn*=horn",
+      "*claw*=claw",
+      "*hoof*=horn",
+      "*eye*=eye"
+    ]
+  },
+  "recipes": {
+    "mob": {
+      "about": "Prüfen, Trefferbox und Ansichten in einem Schritt",
+      "params": {
+        "in": null,
+        "bild": "{in}.png"
+      },
+      "steps": [
+        "check {in} --profile umr/mob --summary",
+        "hitbox {in}",
+        "render {in} --view sheet --aa 2 -o {bild}"
+      ]
+    },
+    "einbauen": {
+      "about": "Füsse erden, dann spielfertig in den Mod legen",
+      "params": {
+        "in": null,
+        "id": null,
+        "assets": "src/main/resources",
+        "tmp": "build/blockforge"
+      },
+      "steps": [
+        "anim ground {in} -o {tmp} --name {id}",
+        "check {tmp}/{id}.geo.json --summary",
+        "pack {tmp}/{id}.geo.json --assets {assets} --modid usless_mobs --id {id}"
+      ]
+    }
+  }
+}

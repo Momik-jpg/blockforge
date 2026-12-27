@@ -1,0 +1,39 @@
+# Bauteile für Bauwerke: include minecraft/bauteile, dann use <name> …
+
+# Säule mit Fuss und Kopf: x y z höhe
+part saeule x y z h
+  put {x} {y} {z} chiseled_stone_bricks
+  box {x} {y+1} {z} {x} {y+h-2} {z} stone_brick_wall
+  put {x} {y+h-1} {z} chiseled_stone_bricks
+end
+
+# Strassenlaterne: x y z
+part laterne x y z
+  put {x} {y} {z} polished_andesite
+  box {x} {y+1} {z} {x} {y+3} {z} spruce_fence
+  put {x} {y+4} {z} spruce_fence
+  put {x+1} {y+4} {z} spruce_fence
+  put {x+1} {y+3} {z} lantern[hanging=true]
+end
+
+# Brunnen mit Dach: Mitte x y z
+part brunnen x y z
+  cylinder {x} {y-1} {z} radius 2 height 1 cobblestone
+  box {x-1} {y} {z-1} {x+1} {y} {z+1} cobblestone walls
+  put {x} {y} {z} water
+  repeat i 0 1
+    repeat k 0 1
+      box {x-1+i*2} {y+1} {z-1+k*2} {x-1+i*2} {y+2} {z-1+k*2} spruce_fence
+    end
+  end
+  box {x-1} {y+3} {z-1} {x+1} {y+3} {z+1} dark_oak_slab
+end
+
+# Bogen quer zur x-Achse: Mitte x, Boden y, Ebene z, halbe Breite b, Höhe h
+part bogen x y z b h
+  box {x-b} {y} {z} {x-b} {y+h} {z} stone_bricks
+  box {x+b} {y} {z} {x+b} {y+h} {z} stone_bricks
+  box {x-b} {y+h+1} {z} {x+b} {y+h+1} {z} stone_bricks
+  put {x-b+1} {y+h} {z} stone_brick_stairs[facing=west,half=top]
+  put {x+b-1} {y+h} {z} stone_brick_stairs[facing=east,half=top]
+end

@@ -1,4 +1,5 @@
 mod cmd_bau;
+mod cmd_mehr;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -9,7 +10,7 @@ use blockforge::{anim, build, load, mcp, model::Model, render, scene, studio, te
 
 #[derive(Parser)]
 #[command(name = "blockforge", version, about = "GeckoLib-Modelle aus einer Textbeschreibung bauen")]
-struct Cli {
+pub(crate) struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -79,7 +80,10 @@ enum Cmd {
         /// Ausgabe als JSON (für Skripte und KI)
         #[arg(long)]
         json: bool,
-        /// Zusätzliche Regeln: umr = UMR-Styleguide (Rig, 1-px-Minimum, Texturgrösse, Kontrast)
+        /// schmale Spalten suchen, durch die man aus acht Richtungen hindurchsieht
+        #[arg(long)]
+        slits: bool,
+        /// Zusätzliche Regeln: umr = UMR-Styleguide (Rig, 1-px-Minimum, Texturgrösse, Kontrast) oder <addon>/<profil>
         #[arg(long)]
         profile: Option<String>,
         /// Eine Zeile je Art von Fund und je Animation, statt jeder einzelnen Meldung
@@ -270,6 +274,9 @@ enum Cmd {
         /// Regel auswahl=material[:#farbe][:zellgrösse]; die letzte passende Regel gewinnt (mehrfach)
         #[arg(long = "mat")]
         mats: Vec<String>,
+        /// Materialsatz aus einem Add-on: <addon>/<name>; --mat gilt danach
+        #[arg(long)]
+        mat_set: Option<String>,
         /// Vorher umpacken mit dieser Dichte (Texel pro Modellpixel), empfohlen 4-10
         #[arg(long)]
         repack: Option<f64>,
@@ -382,9 +389,36 @@ enum Cmd {
         #[arg(long, default_value_t = 1.0)]
         cell: f64,
     },
+    /// 3D-Netz (.glb/.gltf aus Bob, Sculta, Blender, Meshy …) in Minecraft-Würfel oder Blöcke umwandeln
+    Mesh {
+        input: PathBuf,
+        #[command(flatten)]
+        out: OutArgs,
+        /// Höhe des Ergebnisses in Modellpixeln (mit --blocks: in Blöcken)
+        #[arg(long, default_value_t = 32.0)]
+        height: f64,
+        /// Kantenlänge eines Würfels in Modellpixeln: 2 = grobe, eckige Minecraft-Form
+        #[arg(long, default_value_t = 1.0)]
+        cell: f64,
+        /// auf so viele ruhige Farben verringern (0 = alle)
+        #[arg(long, default_value_t = 8)]
+        colors: usize,
+        /// Bauwerk statt Modell: .nbt, .schem oder .json schreiben, jede Farbe wird zum ähnlichsten Block
+        #[arg(long)]
+        blocks: Option<PathBuf>,
+        /// nur diese Blöcke verwenden, z. B. stone,andesite,oak_planks
+        #[arg(long)]
+        only: Option<String>,
+        /// das Netz schaut nach -z statt nach +z (glTF-Regel)
+        #[arg(long)]
+        front_minus_z: bool,
+        /// innen hohl lassen
+        #[arg(long)]
+        hollow: bool,
+    },
     /// Animations-Werkzeuge: mirror (rechts -> links), bake (lineare Keys), simplify (weniger Keys), speed, gen (Clips erzeugen)
     Anim {
-        /// mirror, bake, simplify, speed oder gen
+        /// mirror, bake, simplify, speed, gen oder ground (Füsse aus dem Boden heben)
         action: String,
         input: PathBuf,
         #[command(flatten)]
@@ -413,6 +447,9 @@ enum Cmd {
         /// gen: Stärke der Bewegung
         #[arg(long, default_value_t = 1.0)]
         amp: f64,
+        /// ground: das ganze Tier heben statt jedes Bein einzeln
+        #[arg(long)]
+        body: bool,
     },
     /// Java-Edition-Block/Item-Modell (.json + .png), mit Anzeige-Einstellungen (Hand, GUI, Boden)
     Java {
@@ -494,9 +531,51 @@ enum Cmd {
         /// auch leuchtende Texel umfärben
         #[arg(long)]
         glow_too: bool,
+        /// Farben nach Helligkeit neu verteilen: "#dunkel,#mittel,#hell" oder <addon>/<farbreihe>
+        #[arg(long)]
+        ramp: Option<String>,
+        /// nur Farben nahe #rrggbb ändern (mit --ramp)
+        #[arg(long)]
+        near: Option<String>,
+        /// wie nahe, 0 bis 441
+        #[arg(long, default_value_t = 60.0)]
+        range: f64,
+        /// auf so viele ruhige Farben verringern
+        #[arg(long)]
+        colors: Option<usize>,
+        /// Farben mit Anteil auflisten, nichts ändern
+        #[arg(long)]
+        list: bool,
         /// neue Bildgrösse BxH (UV bleibt, nur Auflösung ändert sich)
         #[arg(long)]
         resize: Option<String>,
+    },
+    /// Inventarsymbol: durchsichtig, zugeschnitten, dunkler Rand, wenige Farben
+    Icon(cmd_mehr::IconArgs),
+    /// Gezeichnetes Item (Schwert, Schlüssel) als flaches 3D-Modell mit den Originalpixeln
+    Sprite(cmd_mehr::SpriteArgs),
+    /// Trefferbox für Kreaturen, Reichweite der Angriffe, VoxelShape für Blöcke
+    Hitbox {
+        input: PathBuf,
+        /// VoxelShape aus höchstens so vielen Quadern
+        #[arg(long, default_value_t = 6)]
+        boxes: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add-ons: Regeln, Farben, Bauteile, Vorlagen und Rezepte für ein Projekt
+    Addon {
+        #[command(subcommand)]
+        cmd: cmd_mehr::AddonCmd,
+    },
+    /// Mehrere Befehle in einem Aufruf: Datei mit einer Zeile je Befehl, - oder -c "befehl" (mehrfach)
+    Batch {
+        file: Option<PathBuf>,
+        #[arg(short = 'c', long = "command")]
+        command: Vec<String>,
+        /// nach einem Fehler weitermachen
+        #[arg(long)]
+        keep: bool,
     },
     /// Bauwerke und Landschaften: .bau, .nbt, .schem, Plan-.json bauen, prüfen, ansehen, schneiden, in die Welt bringen
     Bau {
@@ -506,7 +585,10 @@ enum Cmd {
     /// Landschaft erzeugen (als Bauplan, Höhenbild oder Bild): plains hills alpine mesa canyon dunes volcano crater islands floating cavern
     Terrain(cmd_bau::TerrainArgs),
     /// Kurze Sprach- und Befehlsreferenz für KI-Assistenten (wie `sculta spec`)
-    Spec,
+    Spec {
+        /// modell, werkstatt, bau, terrain, schleifen, addon, netz oder alles
+        topic: Option<String>,
+    },
     /// MCP-Server über stdio für KI-Assistenten (Claude Code u. a.)
     Mcp {
         /// Nur Dateien in diesem Ordner dürfen gelesen und geschrieben werden (Standard: aktueller Ordner)
@@ -650,6 +732,11 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     match cli.cmd {
         Cmd::Bau { cmd } => cmd_bau::bau(cmd),
+        Cmd::Icon(a) => cmd_mehr::icon(a),
+        Cmd::Sprite(a) => cmd_mehr::sprite(a),
+        Cmd::Hitbox { input, boxes, json } => cmd_mehr::hitbox(&input, boxes, json),
+        Cmd::Addon { cmd } => cmd_mehr::addon(cmd),
+        Cmd::Batch { file, command, keep } => cmd_mehr::batch(file, command, keep),
         Cmd::Terrain(a) => cmd_bau::terrain(a),
         Cmd::Build { input, out, assets, modid, target, force } => {
             let m = load(&input)?;
@@ -693,12 +780,23 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("geschrieben: {}", path.display());
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Check { input, json, profile, summary } => {
+        Cmd::Check { input, json, profile, summary, slits } => {
             let m = scene::load_model(&input)?;
             let mut diags = validate::check(&m);
+            if slits {
+                diags.extend(blockforge::modeltools::slits(&m));
+            }
             match profile.as_deref() {
                 None => {}
-                Some("umr") => {
+                Some(p) if p != "umr" => {
+                    let (_, rules) = blockforge::addon::find("Profil", p, |a| &a.profiles)?;
+                    let tex = scene::load(&input, None, None).ok().filter(|s| s.tex_path.is_some() || !s.model.look.cube_paint.is_empty() || !s.model.look.bone_colors.is_empty()).map(|s| s.tex);
+                    if slits {
+                        diags.retain(|d| d.code != "schlitz" || !rules.slits);
+                    }
+                    diags.extend(rules.check(&m, tex.as_ref()));
+                }
+                Some(_) => {
                     // contrast only makes sense on a real texture, not on blockforge's placeholder colours
                     let tex = match &m.look.file {
                         Some(_) => texture::for_model(&m, base_dir(&input)).ok(),
@@ -707,7 +805,6 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     };
                     diags.extend(validate::umr::check(&m, tex.as_ref()));
                 }
-                Some(p) => anyhow::bail!("Profil «{p}» unbekannt (erlaubt: umr)"),
             }
             let errors = diags.iter().filter(|d| d.level == validate::Level::Error).count();
             if json {
@@ -767,14 +864,26 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 for (n, d, _) in blockforge::templates::TEMPLATES {
                     println!("  {n:<10} {d}");
                 }
+                for a in &blockforge::addon::all().0 {
+                    blockforge::addon::files(a, "templates").iter().for_each(|f| println!("  {}/{f}", a.name));
+                }
                 println!("\nBeispiel: blockforge new quadruped wolf");
                 return Ok(ExitCode::SUCCESS);
             };
-            let name = name.unwrap_or_else(|| t.clone());
-            let text = blockforge::templates::instantiate(&t, &name)
-                .ok_or_else(|| anyhow::anyhow!("Vorlage «{t}» gibt es nicht. Liste: blockforge new"))?;
-            blockforge::compile(&text)?; // name check etc.
-            let out = out.unwrap_or_else(|| PathBuf::from(format!("{name}.bf")));
+            let name = name.unwrap_or_else(|| t.rsplit('/').next().unwrap_or(&t).split('.').next().unwrap_or(&t).to_string());
+            let text = match blockforge::templates::instantiate(&t, &name) {
+                Some(x) => x,
+                None if t.contains('/') => blockforge::templates::renamed(&blockforge::addon::file("templates", &t)?.1, &name),
+                None => anyhow::bail!("Vorlage «{t}» gibt es nicht. Liste: blockforge new"),
+            };
+            // name check etc.
+            let bau = blockforge::templates::is_bau(&text);
+            if bau {
+                blockforge::bau::compile(&text, Path::new("."))?;
+            } else {
+                blockforge::compile(&text)?;
+            }
+            let out = out.unwrap_or_else(|| PathBuf::from(format!("{name}.{}", if bau { "bau" } else { "bf" })));
             if out.exists() && !force {
                 anyhow::bail!("{} gibt es schon. Mit --force überschreiben.", out.display());
             }
@@ -935,7 +1044,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let s2 = scene::Scene { model: p.model, tex: p.tex, tex_path: None, notes: vec![] };
             finish(&s2, &input, &out, "hd")
         }
-        Cmd::Paint { input, out, mats, repack, ao, list } => {
+        Cmd::Paint { input, out, mats, mat_set, repack, ao, list } => {
             if list {
                 for (n, d) in blockforge::material::PRESETS {
                     println!("  {n:<9} {d}");
@@ -943,6 +1052,10 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("\nRegel: auswahl=material[:#farbe][:zellgrösse], z. B. --mat \"body=scales\" --mat \"*horn*=horn:#d65a0f\" --mat \"bauch*@front=plates\"");
                 return Ok(ExitCode::SUCCESS);
             }
+            let mats = match &mat_set {
+                Some(s) => blockforge::addon::find("Materialsatz", s, |a| &a.materials)?.1.into_iter().chain(mats).collect(),
+                None => mats,
+            };
             anyhow::ensure!(!mats.is_empty(), "mindestens eine --mat Regel angeben (Liste: blockforge paint --list x)");
             let rules: Vec<_> = mats.iter().map(|r| blockforge::material::parse_rule(r).map_err(anyhow::Error::msg)).collect::<anyhow::Result<_>>()?;
             let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
@@ -1092,7 +1205,45 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let dir = out.out.clone().unwrap_or_else(|| base_dir(&input).to_path_buf());
             save_out(&sc, &dir, &name, out.bf)
         }
-        Cmd::Anim { action, input, out, clip, from_left, offset, fps, tol, factor, length, amp } => {
+        Cmd::Mesh { input, out, height, cell, colors, blocks, only, front_minus_z, hollow } => {
+            let mesh = blockforge::mesh::load(&input)?;
+            mesh.notes.iter().for_each(|n| eprintln!("Hinweis: {n}"));
+            let mut g = mesh.voxels(height, if blocks.is_some() { 1.0 } else { cell }, !front_minus_z, hollow)?;
+            blockforge::mesh::calm(&mut g, colors);
+            let name = out.name.clone().unwrap_or_else(|| input.file_stem().and_then(|x| x.to_str()).unwrap_or("netz").to_string());
+            if let Some(f) = blocks {
+                let only: Vec<String> = only.iter().flat_map(|o| o.split(',')).map(|b| b.trim().trim_start_matches("minecraft:").to_string()).collect();
+                if let Some(b) = only.iter().find(|b| !blockforge::blocks::known(b)) {
+                    anyhow::bail!("Block «{b}» gibt es nicht");
+                }
+                let mut p = blockforge::plan::Plan::new(&name, [g.nx, g.ny, g.nz], 0)?;
+                let mut seen = std::collections::HashMap::new();
+                for z in 0..g.nz {
+                    for y in 0..g.ny {
+                        for x in 0..g.nx {
+                            let i = g.idx(x, y, z);
+                            if g.fill[i] {
+                                let c = [g.color[i][0], g.color[i][1], g.color[i][2]];
+                                let b = *seen.entry(c).or_insert_with(|| blockforge::blocks::nearest(c, &only));
+                                let id = p.id(b)?;
+                                p.set(x as i64, y as i64, z as i64, id);
+                            }
+                        }
+                    }
+                }
+                blockforge::plan::save(&p, &f)?;
+                println!("{} Dreiecke -> {}x{}x{}, {} Blöcke: {}", mesh.tris.len(), g.nx, g.ny, g.nz, p.count(), p.stats().iter().map(|s| s.0.as_str()).collect::<Vec<_>>().join(", "));
+                println!("geschrieben: {}", f.display());
+                return Ok(ExitCode::SUCCESS);
+            }
+            let col = |x: usize, y: usize, z: usize, _n: [i64; 3]| g.color[g.idx(x, y, z)];
+            let (m, t) = blockforge::voxel::to_model(&g, &name, &col);
+            println!("{} Dreiecke -> {} Voxel -> {} Würfel, Textur {}x{}", mesh.tris.len(), g.count(), m.bones[0].cubes.len(), t.w, t.h);
+            let sc = scene::Scene { model: m, tex: t, tex_path: None, notes: vec![] };
+            let dir = out.out.clone().unwrap_or_else(|| base_dir(&input).to_path_buf());
+            save_out(&sc, &dir, &name, out.bf)
+        }
+        Cmd::Anim { action, input, out, clip, from_left, offset, fps, tol, factor, length, amp, body } => {
             let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
             anyhow::ensure!(factor.is_finite() && factor > 0.0, "--factor muss grösser als 0 sein");
             anyhow::ensure!(length.is_finite() && (0.05..=600.0).contains(&length), "--length: 0.05 bis 600 Sekunden");
@@ -1114,15 +1265,30 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     let kind = clip.clone().ok_or_else(|| anyhow::anyhow!("gen braucht --clip idle, walk, fly, attack, roar, hurt oder death"))?;
                     blockforge::animtools::generate(&mut sc.model, &kind, length, amp)?
                 }
-                o => anyhow::bail!("Aktion «{o}» unbekannt (mirror, bake, simplify, speed, gen)"),
+                "ground" => {
+                    let mode = if body { blockforge::modeltools::GroundMode::Body } else { blockforge::modeltools::GroundMode::Legs };
+                    let r = blockforge::modeltools::ground_clips(&mut sc.model, clip.as_deref(), mode)?;
+                    for (n, a, b) in &r {
+                        println!("{n}: {}", if a == b { "steht schon richtig".to_string() } else { format!("{:.2} px im Boden -> {:.2}", -a, -b) });
+                        if *b < -0.1 {
+                            eprintln!("Hinweis: {n}: etwas anderes als ein Bein steckt noch im Boden (--body hebt das ganze Tier)");
+                        }
+                    }
+                    r.iter().filter(|x| x.1 != x.2).count()
+                }
+                o => anyhow::bail!("Aktion «{o}» unbekannt (mirror, bake, simplify, speed, gen, ground)"),
             };
             if action != "simplify" {
                 println!("{action}: {n} Spuren/Clips geändert");
             }
             finish(&sc, &input, &out, "anim")
         }
-        Cmd::Spec => {
-            print!("{}", blockforge::spec::TEXT);
+        Cmd::Spec { topic } => {
+            let t = match &topic {
+                None => blockforge::spec::core(),
+                Some(t) => blockforge::spec::topic(t).ok_or_else(|| anyhow::anyhow!("Kapitel «{t}» gibt es nicht: {}, alles", blockforge::spec::TOPICS.iter().map(|t| t.0).collect::<Vec<_>>().join(", ")))?,
+            };
+            print!("{t}");
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Java { input, out, id, item, assets, modid, texture: t } => {
@@ -1254,8 +1420,15 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("{} von {before} Würfeln entfernt, {} verdeckte Flächen entfernt", r.cubes_removed, r.faces_removed);
             finish(&sc, &input, &out, "opt")
         }
-        Cmd::Tex { input, out, hue, sat, bright, tint, tint_amount, glow_too, resize } => {
+        Cmd::Tex { input, out, hue, sat, bright, tint, tint_amount, glow_too, resize, ramp, near, range, colors, list } => {
             let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
+            if list {
+                let p = blockforge::modeltools::palette(&sc.tex);
+                let all: usize = p.iter().map(|x| x.1).sum();
+                println!("{} Farben", p.len());
+                p.iter().take(24).for_each(|(c, n)| println!("#{:02x}{:02x}{:02x} {:5.1} %", c[0], c[1], c[2], *n as f64 * 100.0 / all as f64));
+                return Ok(ExitCode::SUCCESS);
+            }
             let tint = match tint {
                 Some(t) => {
                     let h = t.trim_start_matches('#');
@@ -1270,6 +1443,16 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             if changed {
                 let n = blockforge::edit::recolor(&mut sc.tex, &o);
                 println!("{n} Texel umgefärbt");
+            }
+            if let Some(r) = ramp {
+                let list = if r.contains('#') { r.split(',').map(blockforge::modeltools::hex).collect::<anyhow::Result<Vec<_>>>()? } else { blockforge::addon::find("Farbreihe", &r, |a| &a.palettes)?.1 };
+                let near = near.map(|n| blockforge::modeltools::hex(&n)).transpose()?.map(|c| (c, range));
+                println!("{} Texel umgefärbt", blockforge::modeltools::ramp(&mut sc.tex, &list, near, !glow_too));
+            }
+            if let Some(n) = colors {
+                anyhow::ensure!((1..=256).contains(&n), "--colors: 1 bis 256");
+                let k = blockforge::modeltools::calm(&mut sc.tex, n);
+                println!("{k} Texel auf {n} Farben gebracht");
             }
             if let Some(r) = resize {
                 let (w, h) = r.split_once('x').ok_or_else(|| anyhow::anyhow!("--resize: erwartet BxH, z. B. 256x256"))?;

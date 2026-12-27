@@ -68,6 +68,7 @@ fn groups(p: &Plan, corners: bool, ok: impl Fn(usize) -> bool) -> Vec<Vec<usize>
     out
 }
 
+#[derive(Default)]
 pub struct Opts {
     pub assets: Vec<std::path::PathBuf>,
     /// also report dark floors where monsters appear

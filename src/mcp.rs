@@ -18,8 +18,9 @@ use crate::{build, texture, validate};
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const README: &str = include_str!("../README.md");
-const WERKSTATT: [&str; 20] = [
+const WERKSTATT: [&str; 28] = [
     "render", "bake-ao", "repack", "paint", "merge", "pack", "gltf", "obj", "compare", "carve", "vox", "anim", "java", "convert", "edit", "optimize", "tex", "import", "web", "bbmodel",
+    "bau", "terrain", "mesh", "icon", "sprite", "hitbox", "addon", "check",
 ];
 
 /// syntax topics: (name, README heading it starts at)
@@ -41,6 +42,7 @@ fn section(topic: &str) -> String {
     README[start..end].trim_end().to_string()
 }
 
+/// Read by the client at start-up; long texts live in `spec`.
 const INSTRUCTIONS: &str = "blockforge baut Minecraft-GeckoLib-Modelle aus .bf-Textdateien. \
 Ablauf: zuerst `syntax` lesen, für einen schnellen Start eine Vorlage über `template` holen, \
 dann .bf schreiben (eigene Datei-Werkzeuge oder `source`), mit `check` prüfen (Warnungen nennen Zeile und Abhilfe), \
@@ -48,7 +50,8 @@ mit `preview` ansehen: `focus` für Details wie das Gesicht, `anim` + `frames` f
 `compare_file`/`compare_source` für vorher/nachher. Am Ende `build`. Für alles Weitere (Studio-Render, AO backen, UVs neu packen, Materialien malen, \
 Teile zusammenbauen, Spielpaket, glTF/OBJ, Java-Block/Item, Umwandeln, Bearbeiten, Optimieren, Farbvarianten, \
 Bildvergleich, Schnitzen aus Ansichten, .vox, Animationen spiegeln/erzeugen; Eingaben auch .bbmodel und Java-Modelle) \
-zuerst `spec` lesen, dann `werkstatt` mit command + args aufrufen. Koordinaten wie Blockbench: Pixel, Y oben, front = -z, rechte Seite des Mobs = +x.";
+zuerst `spec` lesen (ohne topic: Kurzfassung, dann nur das passende Kapitel), dann `werkstatt` aufrufen, am besten mit `steps` mehrere Befehle auf einmal. \
+Bauwerke, Strukturen und Landschaften: `spec` topic bau oder terrain, dann `werkstatt` mit bau bzw. terrain. Koordinaten wie Blockbench: Pixel, Y oben, front = -z, rechte Seite des Mobs = +x.";
 
 pub fn run(root: &Path) -> anyhow::Result<()> {
     let root = normalize(&std::path::absolute(root)?);
@@ -182,8 +185,10 @@ fn tools() -> Value {
         },
         {
             "name": "spec",
-            "description": "Kurze Referenz aller Werkstatt-Befehle (render, bake-ao, repack, paint, merge, pack, gltf, obj, compare, carve, vox, anim, java, convert, edit, optimize, tex, import, web, bbmodel) und der Formen rod/sphere/cylinder. Liest auch .bbmodel und Java-Block/Item-Modelle.",
-            "inputSchema": { "type": "object", "properties": {} },
+            "description": "Anleitung für alles: Modelle, Bauwerke, Landschaften, Texturen, Animationen, Export, Add-ons. Ohne topic eine Kurzfassung mit Kapitelliste; mit topic nur dieses Kapitel (spart Tokens).",
+            "inputSchema": { "type": "object", "properties": {
+                "topic": { "type": "string", "enum": crate::spec::TOPICS.iter().map(|t| t.0).chain(["alles"]).collect::<Vec<_>>() }
+            } },
             "annotations": { "readOnlyHint": true }
         },
         {
@@ -191,8 +196,8 @@ fn tools() -> Value {
             "description": "Führt einen Werkstatt-Befehl aus, genau wie auf der Kommandozeile (siehe spec). Alle Pfade müssen im Wurzelordner liegen. Bei render wird das Bild mitgeliefert.",
             "inputSchema": {
                 "type": "object",
-                "required": ["command"],
                 "properties": {
+                    "steps": { "type": "array", "maxItems": 40, "items": { "type": "string" }, "description": "Mehrere Befehle in einem Aufruf, je eine Zeile wie auf der Kommandozeile, z. B. [\"check wolf.bf --summary\", \"render wolf.bf --view sheet -o w1.png\"]. Bricht beim ersten Fehler ab. Spart Aufrufe, bevorzugt benutzen." },
                     "command": { "type": "string", "enum": WERKSTATT },
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Argumente wie auf der Kommandozeile, z. B. [\"drache.geo.json\", \"--view\", \"sheet\", \"-o\", \"bild.png\"]" }
                 }
@@ -416,7 +421,13 @@ fn call_inner(root: &Path, name: &str, args: &Value) -> anyhow::Result<Value> {
             let list: Vec<String> = written.iter().map(|p| p.display().to_string()).collect();
             Ok(ok(vec![text(format!("Geschrieben:\n{}", list.join("\n")))], Some(json!({ "written": list }))))
         }
-        "spec" => Ok(ok(vec![text(crate::spec::TEXT)], None)),
+        "spec" => Ok(match args.get("topic").and_then(|t| t.as_str()) {
+            None => ok(vec![text(crate::spec::core())], None),
+            Some(t) => match crate::spec::topic(t) {
+                Some(s) => ok(vec![text(s)], None),
+                None => fail(format!("Kapitel «{t}» gibt es nicht")),
+            },
+        }),
         "werkstatt" => werkstatt(root, args),
         _ => anyhow::bail!("Unbekanntes Werkzeug"),
     }
@@ -435,7 +446,42 @@ fn path_part(a: &str) -> &str {
     }
 }
 
+/// Several commands in one call: stops at the first failure, keeps at most the last four pictures.
 fn werkstatt(root: &Path, args: &Value) -> anyhow::Result<Value> {
+    let Some(steps) = args.get("steps").and_then(|s| s.as_array()) else { return werkstatt_one(root, args) };
+    anyhow::ensure!(!steps.is_empty() && steps.len() <= 40, "steps: 1 bis 40 Befehle");
+    let (mut images, mut log, mut bad) = (Vec::new(), String::new(), false);
+    for (i, s) in steps.iter().enumerate() {
+        // a step may be a command line in one string
+        let s = match s.as_str() {
+            Some(l) => {
+                let w = crate::addon::words(l)?;
+                json!({ "command": w.first(), "args": w.get(1..).unwrap_or(&[]) })
+            }
+            None => s.clone(),
+        };
+        log.push_str(&format!("[{}/{}] {}\n", i + 1, steps.len(), s["command"].as_str().unwrap_or("?")));
+        let r = werkstatt_one(root, &s).unwrap_or_else(|e| fail(format!("{e:#}")));
+        for c in r["content"].as_array().into_iter().flatten() {
+            match c["text"].as_str() {
+                Some(t) => log.push_str(&format!("{}\n", t.trim_end())),
+                None => images.push(c.clone()),
+            }
+        }
+        if r["isError"] == json!(true) {
+            bad = true;
+            log.push_str(&format!("Abgebrochen bei Schritt {}.\n", i + 1));
+            break;
+        }
+    }
+    let mut content = images.split_off(images.len().saturating_sub(4));
+    content.push(text(log));
+    let mut r = ok(content, None);
+    r["isError"] = json!(bad);
+    Ok(r)
+}
+
+fn werkstatt_one(root: &Path, args: &Value) -> anyhow::Result<Value> {
     let cmd = args.get("command").and_then(|c| c.as_str()).unwrap_or("");
     if !WERKSTATT.contains(&cmd) {
         anyhow::bail!("command muss eines von {} sein", WERKSTATT.join(", "));
@@ -460,7 +506,7 @@ fn werkstatt(root: &Path, args: &Value) -> anyhow::Result<Value> {
         if looks && !p.is_empty() {
             let full = inside(root, p)?;
             let prev = if i > 0 { list[i - 1].as_str() } else { "" };
-            let is_out = (cmd == "render" && (prev == "-o" || prev == "--out")) || (cmd == "convert" && i > 0 && !prev.starts_with('-'));
+            let is_out = (["render", "icon"].contains(&cmd) && (prev == "-o" || prev == "--out")) || (cmd == "bau" && list.first().is_some_and(|a| a == "render") && (prev == "-o" || prev == "--out")) || (cmd == "terrain" && prev == "--render") || (cmd == "convert" && i > 0 && !prev.starts_with('-'));
             if is_out && p.ends_with(".png") {
                 out_png = Some(full);
             }

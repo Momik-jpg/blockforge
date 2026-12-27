@@ -1,0 +1,47 @@
+# Schwebende Insel mit offenem Rundtempel.
+plan insel size 47 50 47 seed 4
+
+let m = 23
+let y0 = 24         # Oberkante der Insel
+
+# Fels läuft nach unten spitz zu, die Oberfläche ist eben
+repeat k 0 20
+  let r = 17*pow(1-k/21,0.75)+rand(0,1.6,k)
+  cylinder {m+round(sin(k*40)*k*0.12)} {y0-k} {m+round(cos(k*40)*k*0.12)} radius {r} height 1 stone*5|andesite*2|tuff
+end
+cylinder {m} {y0-2} {m} radius 17 height 2 dirt only solid
+cylinder {m} {y0} {m} radius 17 height 1 grass_block only solid
+
+part säule x z
+  put {x} {y0+3} {z} chiseled_quartz_block
+  box {x} {y0+4} {z} {x} {y0+9} {z} quartz_pillar
+  put {x} {y0+10} {z} chiseled_quartz_block
+end
+
+# Stufen, Säulen, Gebälk, Kuppel
+cylinder {m} {y0+1} {m} radius 9 height 1 smooth_quartz
+cylinder {m} {y0+2} {m} radius 8 height 1 smooth_quartz
+cylinder {m} {y0+2} {m} radius 5 height 1 light_blue_terracotta
+repeat i 0 7
+  use säule {m+round(cos(i*45+22.5)*7)} {m+round(sin(i*45+22.5)*7)}
+end
+cylinder {m} {y0+11} {m} radius 8 height 1 smooth_quartz hollow 3
+cylinder {m} {y0+12} {m} radius 8 height 1 quartz_slab hollow 1
+sphere {m} {y0+11} {m} radius 7 weathered_copper hollow 1.5 above {y0+12}
+put {m} {y0+18} {m} gold_block
+put {m} {y0+19} {m} lightning_rod
+put {m} {y0+18} {m} gold_block
+put {m} {y0+17} {m} chain[axis=y]
+put {m} {y0+16} {m} chain[axis=y]
+put {m} {y0+15} {m} lantern[hanging=true]
+repeat i 0 7
+  put {m+round(cos(i*45+22.5)*7)} {y0+2} {m+round(sin(i*45+22.5)*7)} smooth_quartz
+end
+
+# Altar in der Mitte
+cylinder {m} {y0+3} {m} radius 1 height 1 chiseled_quartz_block
+put {m} {y0+4} {m} enchanting_table
+
+tree {m-12} {y0+1} {m+5} cherry 6
+tree {m+12} {y0+1} {m-6} cherry 5
+scatter {m-16} {m-16} {m+16} {m+16} grass*4|pink_petals|oxeye_daisy density .2 on grass_block

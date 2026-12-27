@@ -31,12 +31,14 @@ fn building_round_trip() {
 fn mesh_to_cubes_and_blocks() {
     let d = dir("netz");
     std::fs::write(d.join("k.bf"), "model k\nbone b\ncube a size 8 8 8 at 0 0 0 color #a03020\ncube c size 4 4 4 at 0 8 0 color #3050a0\n").unwrap();
-    for a in [&["gltf", "k.bf", "-o", "k.glb"][..], &["mesh", "k.glb", "--height", "12", "--cell", "2", "--front-minus-z", "--name", "n"], &["check", "n.geo.json"], &["mesh", "k.glb", "--height", "6", "--blocks", "n.nbt", "--only", "red_wool,blue_wool"]] {
+    for a in [&["gltf", "k.bf", "-o", "k.glb"][..], &["mesh", "k.glb", "--height", "12", "--cell", "2", "--front-minus-z", "--name", "n"], &["check", "n.geo.json"], &["mesh", "k.glb", "--height", "6", "--blocks", "n.nbt", "--only", "red_wool,blue_wool"], &["mesh", "k.glb", "--height", "6", "--blocks", "eis.nbt", "--only", "magma_block,blue_ice"]] {
         let (ok, out) = bf(&d, a);
         assert!(ok, "{a:?}: {out}");
     }
     let out = bf(&d, &["bau", "info", "n.nbt"]).1;
     assert!(out.contains("red_wool") && out.contains("blue_wool"), "{out}");
+    let out = bf(&d, &["bau", "info", "eis.nbt"]).1;
+    assert!(out.contains("magma_block") && out.contains("blue_ice"), "{out}");
 }
 
 #[test]

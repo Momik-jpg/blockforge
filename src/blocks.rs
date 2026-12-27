@@ -51,7 +51,7 @@ pub fn nearest(c: Rgb, only: &[String]) -> &'static str {
         let mut v: Vec<(&str, Rgb)> = table()
             .iter()
             .filter(|(n, _)| !NO.iter().any(|x| n.contains(x)))
-            .filter(|(n, _)| ["_concrete", "_wool", "_terracotta", "terracotta", "_planks", "stone", "bricks", "_block", "deepslate", "andesite", "diorite", "granite", "basalt", "prismarine", "calcite", "tuff"].iter().any(|k| n.ends_with(k)))
+            .filter(|(n, _)| ["_concrete", "_wool", "_terracotta", "terracotta", "_planks", "stone", "bricks", "_block", "deepslate", "andesite", "diorite", "granite", "basalt", "prismarine", "calcite", "tuff", "_tiles"].iter().any(|k| n.ends_with(k)))
             .filter(|(n, _)| State::parse(n).shape() == Shape::Full)
             .map(|(n, c)| (*n, c[1]))
             .collect();
@@ -65,8 +65,10 @@ pub fn nearest(c: Rgb, only: &[String]) -> &'static str {
         [l * 100.0, (f[0].cbrt() - l) * 130.0, (l - f[2].cbrt()) * 70.0]
     };
     let a = lab(c);
-    full.iter()
-        .filter(|(n, _)| only.is_empty() || only.iter().any(|o| o == n))
+    // blocks the user names count even if they are not in the usual selection (sand, ice, ore, glass …)
+    let own: Vec<(&'static str, Rgb)> = only.iter().filter_map(|o| table().get_key_value(o.as_str())).map(|(n, c)| (*n, c[1])).collect();
+    (if own.is_empty() { full } else { &own })
+        .iter()
         .min_by(|x, y| {
             let d = |c: Rgb| lab(c).iter().zip(&a).map(|(p, q)| (p - q).powi(2)).sum::<f64>();
             d(x.1).total_cmp(&d(y.1))

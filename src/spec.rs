@@ -155,7 +155,7 @@ parts/     Bauteile für include        templates/   Vorlagen für new <addon>/<
 const NETZ: &str = r##"mesh skulptur.glb --height 32 --cell 2 --colors 8 [--bf]     Netz -> Minecraft-Würfel (cell 2 = grob und eckig, 1 = fein)
 mesh skulptur.glb --blocks statue.nbt --height 20 [--only stone,andesite,oak_planks]     Netz -> Blöcke; --hollow lässt innen Luft
 Das Netz schaut nach glTF-Regel nach +z; sonst --front-minus-z. Gelesen werden .glb/.gltf mit Material-, Punkt- und PNG-Farben.
-Nicht übernommen: Skelett, Animation, Draco, prozedurale Farben (Sculta/Bob: Farbe mit mat("name", color=(r,g,b)) setzen).
+Nicht übernommen: Skelett, Animation, Draco, prozedurale Farben (Sculta, Bob: Farbe mit mat("name", color=(r,g,b)) setzen, Anteile 0..1 wie in CSS, also hex/255).
 Sculta: sculta eval --scene --out s.glb s.pipe (ohne --scene kommt nur das letzte Teil). Danach mesh, check, render.
 Umgekehrt: gltf m.bf -o m.glb und bau model f.bau bringen eigene Modelle nach Blender, Sculta, Unreal oder three.js.
 "##;

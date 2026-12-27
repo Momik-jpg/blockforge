@@ -140,6 +140,11 @@ pub fn pose_at(a: &Animation, t: f64) -> Pose {
         LoopMode::Loop if a.length > 0.0 => t.rem_euclid(a.length),
         _ => t.clamp(0.0, a.length),
     };
+    pose_raw(a, t)
+}
+
+/// Like `pose_at` without wrapping or clamping, so the end of a loop can be compared to its start.
+pub fn pose_raw(a: &Animation, t: f64) -> Pose {
     let mut pose = Pose::new();
     for tr in &a.tracks {
         let v = sample(tr, t);

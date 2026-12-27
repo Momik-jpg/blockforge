@@ -4,7 +4,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::model::{Channel, LoopMode, Model, Uv};
+use crate::model::{Animation, Channel, Key, LoopMode, Model, Track, Uv};
 use crate::texture::{self, Texture};
 
 /// Deterministic UUID (v4 layout) from a label, so re-exports stay diff-friendly.
@@ -45,7 +45,69 @@ fn box_faces(u: f64, v: f64, size: [f64; 3]) -> Map<String, Value> {
     f
 }
 
+/// Which Blockbench project format is written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum BbFormat {
+    /// GeckoLib plugin format: keeps GeckoLib easings, needs the plugin installed.
+    #[default]
+    Geckolib,
+    /// Bedrock entity: opens in every Blockbench, easings become plain keyframes.
+    Bedrock,
+}
+
+/// Blockbench rounds key times to `1/snapping` s when it exports an animation (and honours at
+/// most 120). Returns the smallest rate every key time falls on, so nothing is moved.
+fn snapping(a: &Animation) -> u32 {
+    let times: Vec<f64> = a
+        .tracks
+        .iter()
+        .flat_map(|t| t.keys.iter().map(|k| k.time))
+        .chain(a.sounds.iter().map(|s| s.0))
+        .chain(a.events.iter().map(|e| e.0))
+        .collect();
+    let off = |fps: u32| times.iter().map(|t| (t - (t * fps as f64).round() / fps as f64).abs()).fold(0.0, f64::max);
+    // key times are stored with four decimals
+    let exact = |fps: &u32| off(*fps) < 2e-4;
+    [20, 24].into_iter().find(exact).or_else(|| (10..=120).find(exact)).unwrap_or(120)
+}
+
+/// Replaces every segment Blockbench alone cannot play like GeckoLib (named easings, and
+/// catmullrom next to another kind) by linear keys on a 1/24 s grid.
+fn plain_keys(t: &Track) -> Track {
+    let mut keys: Vec<Key> = Vec::new();
+    for (i, k) in t.keys.iter().enumerate() {
+        if i > 0 && !matches!(k.ease.as_str(), "linear" | "step") {
+            let (a, b) = (t.keys[i - 1].time, k.time);
+            let (from, to) = ((a * 24.0).floor() as i64 + 1, (b * 24.0).ceil() as i64);
+            for f in from..to {
+                let time = f as f64 / 24.0;
+                if time > a + 1e-3 && time < b - 1e-3 {
+                    keys.push(Key { time, value: crate::anim::sample(t, time), ease: "linear".into(), line: None });
+                }
+            }
+        }
+        let ease = if i > 0 && k.ease == "step" { "step" } else { "linear" };
+        keys.push(Key { ease: ease.into(), ..k.clone() });
+    }
+    Track { bone: t.bone.clone(), channel: t.channel, keys }
+}
+
 pub fn to_json(m: &Model, tex: &Texture) -> anyhow::Result<Value> {
+    to_json_as(m, tex, BbFormat::Geckolib)
+}
+
+pub fn to_json_as(m: &Model, tex: &Texture, format: BbFormat) -> anyhow::Result<Value> {
+    let plain;
+    let m = if format == BbFormat::Bedrock {
+        let mut c = m.clone();
+        for t in c.animations.iter_mut().flat_map(|a| a.tracks.iter_mut()) {
+            *t = plain_keys(t);
+        }
+        plain = c;
+        &plain
+    } else {
+        m
+    };
     let mut elements = Vec::new();
     let mut groups = Vec::new();
     let gid = |b: &str| uuid(&format!("{}/group/{b}", m.name));
@@ -197,13 +259,31 @@ pub fn to_json(m: &Model, tex: &Texture) -> anyhow::Result<Value> {
             "uuid": uuid(&format!("{}/anim/{key}", m.name)),
             "name": key,
             "loop": match a.loop_mode { LoopMode::Loop => "loop", LoopMode::Once => "once", LoopMode::Hold => "hold" },
-            "override": false, "length": n(a.length), "snapping": 20, "selected": false,
+            "override": false, "length": n(a.length), "snapping": snapping(a), "selected": false,
             "anim_time_update": "", "blend_weight": "", "start_delay": "", "loop_delay": "",
             "animators": Value::Object(animators)
         }));
     }
 
-    let png = texture::encode_png(tex)?;
+    // the glow layer travels along as a second texture that no face uses
+    let mut layers = vec![(m.name.clone(), "texture", texture::encode_png(tex)?)];
+    if let Some(g) = crate::scene::glow_layer(tex) {
+        layers.push((format!("{}_glowmask", m.name), "glowmask", texture::encode_png(&g)?));
+    }
+    let textures: Vec<Value> = layers
+        .iter()
+        .enumerate()
+        .map(|(i, (name, id, png))| {
+            json!({
+                "uuid": uuid(&format!("{}/{id}", m.name)),
+                "name": format!("{name}.png"), "folder": "", "namespace": "", "id": i.to_string(),
+                "width": tex.w, "height": tex.h, "uv_width": m.tex_w, "uv_height": m.tex_h,
+                "particle": false, "use_as_default": i == 0, "render_mode": "default", "render_sides": "auto",
+                "source": format!("data:image/png;base64,{}", texture::to_base64(png)),
+                "internal": true
+            })
+        })
+        .collect();
     let (mut max_xz, mut max_y) = (0.0f64, 0.0f64);
     for c in m.bones.iter().flat_map(|b| &b.cubes) {
         let to = c.to();
@@ -214,7 +294,7 @@ pub fn to_json(m: &Model, tex: &Texture) -> anyhow::Result<Value> {
     let vb_h = (max_y / 16.0).ceil() + 1.0;
 
     Ok(json!({
-        "meta": { "format_version": "5.0", "model_format": "geckolib_model", "box_uv": true },
+        "meta": { "format_version": "5.0", "model_format": match format { BbFormat::Geckolib => "geckolib_model", BbFormat::Bedrock => "bedrock" }, "box_uv": true },
         "name": m.name,
         "model_identifier": m.name,
         "visible_box": [n(vb_w), n(vb_h), n(vb_h / 2.0)],
@@ -222,14 +302,7 @@ pub fn to_json(m: &Model, tex: &Texture) -> anyhow::Result<Value> {
         "elements": elements,
         "groups": groups,
         "outliner": outliner,
-        "textures": [{
-            "uuid": uuid(&format!("{}/texture", m.name)),
-            "name": format!("{}.png", m.name), "folder": "", "namespace": "", "id": "0",
-            "width": tex.w, "height": tex.h, "uv_width": m.tex_w, "uv_height": m.tex_h,
-            "particle": false, "render_mode": "default", "render_sides": "auto",
-            "source": format!("data:image/png;base64,{}", texture::to_base64(&png)),
-            "internal": true
-        }],
+        "textures": textures,
         "animations": anims
     }))
 }
@@ -295,5 +368,28 @@ mod tests {
         // Blockbench's step sits on the key the jump starts from
         assert_eq!(kfs[2]["interpolation"], "step");
         assert_eq!(kfs[3]["interpolation"], "linear");
+    }
+
+    #[test]
+    fn snapping_fits_the_key_times() {
+        let snap = |t: &str| {
+            let v = bb(&format!("model a\nbone b pivot 0 0 0\ncube c size 2 2 2 at 0 0 0\nanim x length 1\nkey b rot 0 0 0 0\nkey b rot {t} 9 0 0"));
+            v["animations"][0]["snapping"].as_u64().unwrap()
+        };
+        assert_eq!(snap("0.55"), 20);
+        assert_eq!(snap("0.0417"), 24);
+        assert_eq!(snap("0.0333"), 30);
+    }
+
+    #[test]
+    fn bedrock_format_bakes_easings() {
+        let m = crate::compile("model a\nbone b pivot 0 0 0\ncube c size 2 2 2 at 0 0 0\nanim x length 1\nkey b rot 0 0 0 0\nkey b rot 1 90 0 0 ease easeInOutSine").unwrap();
+        let v = to_json_as(&m, &texture::generate(&m), BbFormat::Bedrock).unwrap();
+        assert_eq!(v["meta"]["model_format"], "bedrock");
+        let kfs = v["animations"][0]["animators"].as_object().unwrap().values().next().unwrap()["keyframes"].as_array().unwrap().clone();
+        assert_eq!(kfs.len(), 25);
+        assert!(kfs.iter().all(|k| k["interpolation"] == "linear" && k.get("easing").is_none()));
+        let want = crate::anim::sample(&m.animations[0].tracks[0], 0.25)[0];
+        assert!((kfs[6]["data_points"][0]["x"].as_f64().unwrap() - want).abs() < 1e-4);
     }
 }

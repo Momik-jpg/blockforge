@@ -1,0 +1,132 @@
+{
+  "name": "minecraft",
+  "version": "1.0",
+  "about": "Allgemeiner Minecraft-Stil: ruhige Texturen, klare Formen, Bauteile für Bauwerke",
+  "author": "Andrin Maag (Momik)",
+  "license": "PolyForm Noncommercial 1.0.0",
+  "profiles": {
+    "mob": {
+      "min_cube": 1,
+      "max_cubes": 40,
+      "texture_max": 128,
+      "power_of_two": true,
+      "confetti_max": 3,
+      "slits": true
+    },
+    "item": {
+      "max_thickness": 3,
+      "texture_max": 64,
+      "max_colors": 24
+    },
+    "block": {
+      "max_cubes": 24,
+      "texture_max": 64
+    }
+  },
+  "palettes": {
+    "holz": [
+      "#3a2614",
+      "#6b4a28",
+      "#9a7443",
+      "#c9a66b"
+    ],
+    "stein": [
+      "#3c3c3f",
+      "#66666a",
+      "#8f8f93",
+      "#bdbdc0"
+    ],
+    "eisen": [
+      "#454a52",
+      "#7c838d",
+      "#b4bac2",
+      "#eef1f4"
+    ],
+    "kupfer": [
+      "#6b2f1c",
+      "#a9552f",
+      "#d98a5b",
+      "#f3c19a"
+    ],
+    "glut": [
+      "#3a0d05",
+      "#a32a08",
+      "#f07a18",
+      "#ffd76a"
+    ],
+    "moos": [
+      "#24331a",
+      "#456027",
+      "#6f8c3a",
+      "#a9bf66"
+    ]
+  },
+  "materials": {
+    "steinwesen": [
+      "*=stone",
+      "*eye*=glow"
+    ],
+    "drache": [
+      "*=scales",
+      "*horn*=horn",
+      "*wing*=membrane",
+      "*claw*=claw",
+      "*eye*=eye"
+    ],
+    "ruestung": [
+      "*stahl*=steel",
+      "*stahl_schiene*=steel:lamellen",
+      "*gold*=gold",
+      "*leder*=hide",
+      "*stoff*=velvet",
+      "*kristall*=crystal",
+      "*fell*=pelt",
+      "*holz*=timber",
+      "*knochen*=bone",
+      "*schuppen*=mail",
+      "*bronze*=bronze"
+    ]
+  },
+  "recipes": {
+    "ansehen": {
+      "about": "Modell prüfen und Blatt mit allen Ansichten",
+      "params": {
+        "in": null,
+        "bild": "{in}.png"
+      },
+      "steps": [
+        "check {in} --slits --summary",
+        "render {in} --view sheet --aa 2 -o {bild}"
+      ]
+    },
+    "bauwerk": {
+      "about": "Bauwerk prüfen, aussen und innen ansehen, Struktur bauen",
+      "params": {
+        "in": null,
+        "out": "{in}.nbt",
+        "bild": "{in}"
+      },
+      "steps": [
+        "bau check {in} --light",
+        "bau render {in} -o {bild}_aussen.png",
+        "bau render {in} --night --view se --keep y<6 -o {bild}_innen.png",
+        "bau build {in} -o {out}"
+      ]
+    },
+    "ruestung": {
+      "about": "Rüstung oder Krone fein malen, an der Figur ansehen und ohne Figur ausliefern",
+      "params": {
+        "in": null,
+        "name": null,
+        "out": "fertig",
+        "dichte": "10"
+      },
+      "steps": [
+        "check {in} --summary",
+        "paint {in} --mat-set minecraft/ruestung --repack {dichte} -o {out} --name {name}_probe",
+        "render {out}/{name}_probe.geo.json --view sheet --aa 2 -o {out}/{name}_bild.png",
+        "edit {out}/{name}_probe.geo.json --delete figur* -o {out} --name {name}"
+      ]
+    }
+  }
+}

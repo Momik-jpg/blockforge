@@ -55,7 +55,7 @@ pub fn plan(m: &Model, input: &Path, o: &BuildOpts) -> Outputs {
 fn mkdirs(p: &Path) -> anyhow::Result<()> {
     if let Some(d) = p.parent() {
         if !d.as_os_str().is_empty() {
-            std::fs::create_dir_all(d)?;
+            crate::sandbox::create_dir_all(d)?;
         }
     }
     Ok(())
@@ -66,11 +66,11 @@ pub fn write_all(m: &Model, input: &Path, o: &BuildOpts) -> anyhow::Result<Vec<P
     let out = plan(m, input, o);
     let mut written = Vec::new();
     mkdirs(&out.geo)?;
-    std::fs::write(&out.geo, geo::pretty(&geo::to_json(m)))?;
+    crate::sandbox::write(&out.geo, geo::pretty(&geo::to_json(m)))?;
     written.push(out.geo);
     if let Some(p) = out.animation {
         mkdirs(&p)?;
-        std::fs::write(&p, geo::pretty(&anim::to_json(m)))?;
+        crate::sandbox::write(&p, geo::pretty(&anim::to_json(m)))?;
         written.push(p);
     }
     if let Some(p) = out.texture {

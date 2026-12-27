@@ -276,6 +276,23 @@ pub fn animations_from_json(m: &mut Model, v: &Value) -> Vec<String> {
                 }
             }
         }
+        // keys after the declared end are never played: cut them off at the end instead of
+        // making the clip (and its loop) longer
+        if let Some(end) = a.get("animation_length").and_then(|x| x.as_f64()).filter(|x| *x >= 0.05) {
+            for t in anim.tracks.iter_mut() {
+                let cut = t.keys.iter().position(|k| k.time > end + 1e-6);
+                if let Some(i) = cut {
+                    if matches!(t.keys[i].ease.as_str(), "linear" | "step") {
+                        let value = crate::anim::sample(t, end);
+                        let ends_there = i > 0 && (t.keys[i - 1].time - end).abs() < 1e-6;
+                        t.keys.truncate(i);
+                        if !ends_there {
+                            t.keys.push(Key { time: end, value, ease: "linear".into(), line: None });
+                        }
+                    }
+                }
+            }
+        }
         let max_t = anim.tracks.iter().flat_map(|t| t.keys.iter().map(|k| k.time)).fold(0.0, f64::max);
         anim.length = a.get("animation_length").and_then(|x| x.as_f64()).unwrap_or(max_t).max(max_t).max(0.05);
         for (t, x) in a.get("sound_effects").and_then(|s| s.as_object()).into_iter().flatten() {

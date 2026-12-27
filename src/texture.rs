@@ -11,6 +11,9 @@ use std::path::Path;
 
 use crate::model::{Cube, Face, Model, Rgb, Uv};
 
+/// Largest texture or image blockforge creates or reads: 16384 x 16384 pixels.
+pub const MAX_PIXELS: u64 = 1 << 28;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
     pub w: u32,
@@ -22,7 +25,8 @@ pub struct Texture {
 
 impl Texture {
     pub fn new(w: u32, h: u32) -> Texture {
-        Texture { w, h, rgba: vec![0; (w * h * 4) as usize], emit: Vec::new() }
+        assert!((w as u64) * (h as u64) <= MAX_PIXELS, "Textur {w}x{h} zu gross");
+        Texture { w, h, rgba: vec![0; w as usize * h as usize * 4], emit: Vec::new() }
     }
 
     pub fn get(&self, x: i64, y: i64) -> [u8; 4] {
@@ -39,7 +43,7 @@ impl Texture {
         self.emit[(y as usize) * self.w as usize + x as usize] > 0
     }
 
-    fn set_emit(&mut self, x: i64, y: i64) {
+    pub fn set_emit(&mut self, x: i64, y: i64) {
         if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
             return;
         }
@@ -49,7 +53,7 @@ impl Texture {
         self.emit[(y as usize) * self.w as usize + x as usize] = 1;
     }
 
-    fn set(&mut self, x: i64, y: i64, c: [u8; 4]) {
+    pub fn set(&mut self, x: i64, y: i64, c: [u8; 4]) {
         if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
             return;
         }
@@ -58,16 +62,28 @@ impl Texture {
     }
 
     pub fn write_png(&self, path: &Path) -> anyhow::Result<()> {
-        std::fs::write(path, encode_png(self)?)?;
+        crate::sandbox::write(path, encode_png(self)?)?;
         Ok(())
     }
 
     pub fn load_png(path: &Path) -> anyhow::Result<Texture> {
-        let file = std::fs::File::open(path)
+        crate::sandbox::check(path)?;
+        let bytes = std::fs::read(path)
             .map_err(|e| anyhow::anyhow!("Textur {} kann nicht geöffnet werden: {e}", path.display()))?;
-        let mut dec = png::Decoder::new(std::io::BufReader::new(file));
+        Texture::from_png(&bytes)
+    }
+
+    /// Decodes PNG bytes (any colour type) into RGBA.
+    pub fn from_png(bytes: &[u8]) -> anyhow::Result<Texture> {
+        let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
         dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = dec.read_info()?;
+        let (w0, h0) = (reader.info().width, reader.info().height);
+        anyhow::ensure!(
+            (w0 as u64) * (h0 as u64) <= MAX_PIXELS,
+            "Bild {w0}x{h0} ist zu gross (höchstens {} Megapixel)",
+            MAX_PIXELS >> 20
+        );
         let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
         let info = reader.next_frame(&mut buf)?;
         let (w, h) = (info.width, info.height);
@@ -106,7 +122,7 @@ fn norm_rect(r: [f64; 4]) -> [i64; 4] {
 }
 
 /// u/v axes per face (same orientation rules as box UV)
-fn axes(face: Face) -> ((usize, bool), (usize, bool)) {
+pub fn axes(face: Face) -> ((usize, bool), (usize, bool)) {
     match face {
         Face::PosX => ((2, false), (1, false)),
         Face::NegZ => ((0, false), (1, false)),
@@ -585,6 +601,39 @@ pub fn encode_png(t: &Texture) -> anyhow::Result<Vec<u8>> {
         enc.write_header()?.write_image_data(&t.rgba)?;
     }
     Ok(buf)
+}
+
+/// Decodes standard base64 (whitespace ignored, padding optional).
+pub fn from_base64(s: &str) -> anyhow::Result<Vec<u8>> {
+    let val = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => (c - b'A') as u32,
+            b'a'..=b'z' => (c - b'a' + 26) as u32,
+            b'0'..=b'9' => (c - b'0' + 52) as u32,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        })
+    };
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes() {
+        if c == b'=' {
+            break;
+        }
+        if c.is_ascii_whitespace() {
+            continue;
+        }
+        let v = val(c).ok_or_else(|| anyhow::anyhow!("ungültiges Base64-Zeichen «{}»", c as char))?;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Ok(out)
 }
 
 pub fn to_base64(bytes: &[u8]) -> String {

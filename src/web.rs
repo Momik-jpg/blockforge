@@ -68,24 +68,43 @@ pub fn data_json(m: &Model, diags: &[Diag], tex: Option<&Texture>) -> Value {
     })
 }
 
-fn page(data: &Value, live: bool) -> String {
+/// What the page shows first.
+pub struct Start {
+    pub yaw: f64,
+    pub pitch: f64,
+    pub zoom: f64,
+    pub anim: Option<String>,
+}
+
+impl Default for Start {
+    fn default() -> Self {
+        Start { yaw: 35.0, pitch: 20.0, zoom: 1.0, anim: None }
+    }
+}
+
+fn page(data: &Value, live: bool, start: &Start) -> String {
+    let start = json!({ "yaw": start.yaw, "pitch": start.pitch, "zoom": start.zoom, "anim": start.anim }).to_string().replace("</", "<\\/");
     // "</" inside a <script> block would end it early
     let data = data.to_string().replace("</", "<\\/");
     TEMPLATE
+        .replacen("/*BF_START*/null", &start, 1)
         .replacen("/*BF_DATA*/null", &data, 1)
         .replacen("/*BF_LIVE*/false", if live { "true" } else { "false" }, 1)
 }
 
 pub fn static_page(m: &Model, diags: &[Diag], tex: Option<&Texture>) -> String {
-    page(&data_json(m, diags, tex), false)
+    static_page_with(m, diags, tex, &Start::default())
+}
+
+pub fn static_page_with(m: &Model, diags: &[Diag], tex: Option<&Texture>, start: &Start) -> String {
+    page(&data_json(m, diags, tex), false, start)
 }
 
 fn current(path: &Path) -> Value {
     let load = || -> anyhow::Result<Value> {
-        let m = crate::load(path)?;
-        let d = validate::check(&m);
-        let tex = texture::for_model(&m, path.parent().unwrap_or(Path::new(".")))?;
-        Ok(data_json(&m, &d, Some(&tex)))
+        let sc = crate::scene::load(path, None, None)?;
+        let d = validate::check(&sc.model);
+        Ok(data_json(&sc.model, &d, Some(&sc.tex)))
     };
     load().unwrap_or_else(|e| json!({ "error": format!("{e:#}") }))
 }
@@ -175,9 +194,9 @@ pub fn serve(path: &Path, port: u16, lan: bool) -> anyhow::Result<()> {
                 let d = current(path);
                 let body = if d.get("error").is_some() {
                     // still show the page; the poll will display the error
-                    page(&json!({"name": "Fehler", "bones": [], "animations": [], "texture": null, "uvtest": null, "diags": [d["error"].as_str().unwrap_or("")]}), true)
+                    page(&json!({"name": "Fehler", "bones": [], "animations": [], "texture": null, "uvtest": null, "diags": [d["error"].as_str().unwrap_or("")]}), true, &Start::default())
                 } else {
-                    page(&d, true)
+                    page(&d, true, &Start::default())
                 };
                 ("200 OK", "text/html; charset=utf-8", body)
             }

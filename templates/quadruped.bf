@@ -2,7 +2,7 @@
 
 model quadruped
 texture 64x64
-style noise 0.12 edge 0.3
+style noise 0.12 edge 0.3 shade 1
 
 bone body pivot 0 10 0
   cube body size 10 8 16 at 0 10 0

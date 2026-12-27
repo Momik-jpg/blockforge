@@ -1,6 +1,10 @@
 # blockforge
 
+**English:** blockforge is a headless Blockbench for AI agents and the command line. One Rust binary builds, edits, textures, animates, renders, compares and exports Minecraft models (GeckoLib entities, Bedrock geometry, Java block/item models). It reads `.bbmodel`, `.geo.json`, Java model `.json` and MagicaVoxel `.vox`, turns glTF meshes into cubes or blocks, writes all of those plus glTF/OBJ, builds structures and terrain from text (`.bau` to `.nbt`/`.schem`/heightmaps), and ships an MCP server for Claude, Codex, Cursor, Gemini and VS Code. Agents: start with [AGENTS.md](AGENTS.md) and `blockforge spec`.
+
 Ein kleines Programm ohne Oberfläche, das Minecraft-Modelle für GeckoLib aus einer Textbeschreibung baut. Die Idee kommt von Sculta, aber blockforge arbeitet mit Würfeln und Bones statt mit Meshes, weil GeckoLib keine Meshes zeichnet.
+
+Stand: **Werkstatt**. blockforge ist für Blockbench, was Sculta für Blender ist: alles, was man sonst in Blockbench und seinen Add-ons macht, geht hier über Befehle, ohne Oberfläche. Modell bauen (auch Stäbe, Kugeln, Zylinder), Studio-Bilder aus jeder Richtung, Umgebungsschatten in die Textur backen, UVs neu packen (Per-Face, HD), Materialien malen, Teile zusammenbauen, spielfertig in den Mod packen, glTF/OBJ für Blender, mit einem Vorlagebild vergleichen, aus Ansichten schnitzen, MagicaVoxel importieren, Animationen spiegeln, backen und erzeugen. Alles auch als MCP-Werkzeug. Dazu kommen Bauwerke und Landschaften ([docs/bauwerke.md](docs/bauwerke.md)), 3D-Netze als Würfel oder Blöcke, Trefferboxen, Symbole und eigene Add-ons ([docs/addons.md](docs/addons.md)). Übersicht auf einen Blick: `blockforge spec`, danach gezielt `blockforge spec <kapitel>`. Details in [docs/werkstatt.md](docs/werkstatt.md), Formate in [docs/formats.md](docs/formats.md).
 
 Erstellt von **Andrin Maag (Momik)** – [github.com/Momik-jpg](https://github.com/Momik-jpg).
 
@@ -34,13 +38,14 @@ cargo build --release
 - `--target gl4` (Standard) schreibt nach `assets/<modid>/geo/`, `--target gl5` nach `assets/<modid>/geckolib/models/`.
 - `check` prüft eine `.bf` oder eine bestehende `.geo.json`. Der Exit-Code ist 1, wenn es Fehler gibt.
 - `info` zeigt den Bone-Baum, die Würfel und wie viel der Textur belegt ist.
-- `render` erzeugt ein PNG-Vorschaubild ohne Blockbench (`<modell>_preview.png`, mit Textur). Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front|side|top|iso` gibt es eine einzelne Ansicht.
+- `render` erzeugt ein PNG-Vorschaubild ohne Blockbench (`<modell>_preview.png`, mit Textur, Glowmask und Transparenz). Standard ist ein 2x2-Blatt: vorne | Seite (von rechts) / oben | schräg. Mit `--view front,side,back,left,top,bottom,iso,viewer` gibt es einzelne Ansichten, mit `--cam yaw,pitch` jede Richtung, mit `--zoom 3 --center x,y,z` Nahaufnahmen, mit `--turntable 8` einen Rundum-Bogen.
   - `--pose bone=x,y,z` dreht einen Bone zusätzlich, wie eine Animation (Grad, Blockbench-Werte). Beispiel: `--pose right_arm=90,0,0` hebt den Arm nach vorne, `-90` nach hinten.
   - `--flat` zeigt jeden Bone in einer eigenen Farbe statt der Textur.
   - `--focus head` ist eine Nahansicht: Die Kamera rahmt diesen Bone und alles, was daran hängt. So sind Augen, Schnauze oder Pfoten gross genug zum Beurteilen.
   - `--anim walk --frames 6` ist ein Filmstreifen: 6 gleichmässig verteilte Zeitpunkte der Animation in einem Bild, alle mit derselben Kamera. Ohne `--view` von der Seite.
   - `--compare alt.bf` zeigt eine ältere Fassung links (einzelne Ansicht) bzw. oben (Blatt, Filmstreifen) neben der aktuellen, mit derselben Kamera. Beide Fassungen werden mit dem aktuellen Texturgenerator gemalt.
   - Die drei lassen sich kombinieren, z. B. `render fuchs.bf --compare fuchs_alt.bf --focus head`.
+  - `--unlit` zeigt das Modell ohne Licht wie der Web-Viewer, `--ao .6` legt Bildschirm-Schatten in die Ecken, `--aa 2` glättet Kanten, `--transparent` gibt einen durchsichtigen Hintergrund.
 
 ## Schnellstart
 
@@ -51,7 +56,7 @@ cargo build --release
 .\target\release\blockforge.exe build wolf.bf             # .geo.json, .animation.json, .png
 ```
 
-Vorlagen: `biped` (Zweibeiner), `quadruped` (Vierbeiner), `flyer` (Flieger), `spider` (Spinne, 8 Beine), `slime` (Schleim). Alle haben Farben und Animationen und bestehen `check` ohne Warnung.
+Bauwerke: `new haus`, `new turm`, `new insel` (als `.bau`). Vorlagen für Modelle: `biped` (Zweibeiner), `quadruped` (Vierbeiner), `flyer` (Flieger), `spider` (Spinne, 8 Beine), `slime` (Schleim). Alle haben Farben und Animationen und bestehen `check` ohne Warnung.
 
 ## In Blockbench weiterbearbeiten
 
@@ -59,7 +64,7 @@ Vorlagen: `biped` (Zweibeiner), `quadruped` (Vierbeiner), `flyer` (Flieger), `sp
 .\target\release\blockforge.exe bbmodel wolf.bf
 ```
 
-Das schreibt `wolf.bbmodel` im Format «GeckoLib Animated Model» (braucht das GeckoLib-Plugin in Blockbench). Bones, Würfel, Textur (eingebettet) und Animationen kommen mit, auch Easing und Locators.
+Das schreibt `wolf.bbmodel` im Format «GeckoLib Animated Model» (braucht das GeckoLib-Plugin in Blockbench). Bones, Würfel, Textur (eingebettet), Leuchtmaske und Animationen kommen mit, auch Easing und Locators. Ohne Plugin: `bbmodel wolf.bf --format bedrock`. Das öffnet sich in jedem Blockbench direkt; Easing-Kurven werden dabei in einzelne Schlüsselbilder umgerechnet.
 
 Geprüft mit Blockbench 5.2 und GeckoLib-Plugin: Die Datei öffnet sich, und Blockbench exportiert daraus genau dieselbe `.geo.json` wie blockforge. Die Animationen sind in Blockbench noch nicht einzeln angeschaut.
 
@@ -144,6 +149,89 @@ Animationen stehen in derselben `.bf`-Datei. Die Werte sind wie in Blockbench: R
 
 `ease` gilt für den Übergang **zu** diesem Keyframe. Erlaubt sind `linear`, `step`, `catmullrom` und alle `easeIn…/easeOut…/easeInOut…` mit Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic und Bounce.
 
+## Werkstatt (Blockbench-Ersatz)
+
+Alle Werkstatt-Befehle nehmen eine `.bf` oder eine `.geo.json`. Animation, Textur und Glowmask (`<name>_glowmask.png`) werden daneben oder im GeckoLib-Ordnerbaum (`../animations`, `../textures/entity`) gefunden. Ausgabe mit `-o ordner` und `--name`, zusätzlich als `.bf` mit `--bf`.
+
+```powershell
+blockforge render drache.geo.json --view sheet --aa 2 --ao .6        # Studio-Bogen
+blockforge render drache.geo.json --cam 30,10 --zoom 3.5 --center 0,30,4 -o kopf.png
+blockforge bake-ao drache.geo.json                                    # Schatten in die Textur
+blockforge repack drache.geo.json --density 8                         # Per-Face-UV, 8 Texel pro Pixel
+blockforge paint drache.geo.json --repack 8 --mat "*=scales" --mat "*horn*=horn:#d65a0f" --mat "bauch*@front=plates" --ao .5
+blockforge merge rumpf.geo.json kopf.bf fluegel.geo.json --cut -4,20,-10,4,30,0 -o zb --name drache
+blockforge pack zb/drache.geo.json --assets ..\UMR\src\main\resources --modid usless_mobs --id glutdrache
+blockforge gltf drache.geo.json                                       # .glb mit Knochen + Animationen
+blockforge compare drache.geo.json vorlage.png --view front@40,45,420,400 --view left@455,45,600,400
+blockforge carve front=v.png side=s.png top=o.png:rot180 --height 44 --cell .5 -o roh
+blockforge vox pilz.vox --bf
+blockforge anim mirror drache.geo.json --clip walk --offset .5        # rechts -> links, halber Takt
+blockforge anim gen wolf.bf --clip walk                               # aus Bone-Namen: walk, idle, fly, attack, roar, hurt, death
+blockforge anim simplify wolf.bf --tol 0.25                          # weniger Schlüsselbilder, gleiche Bewegung
+blockforge check wolf.bf --summary                                   # eine Zeile je Animation und Art von Fund
+```
+
+| Befehl | Was es macht | Blockbench-Gegenstück |
+|---|---|---|
+| `render` | Software-Renderer mit Licht, AO, Umrissen, Kanten­glättung, Transparenz, Glowmask, jede Kamera, Rundum-Bogen | Vorschau, Screenshot-Add-on |
+| `bake-ao` | Umgebungsschatten pro Texel per Strahlen gegen alle Würfel (Glühen und Durchsichtiges bleiben) | AO-Bake-Add-ons |
+| `repack` | Alle Flächen auf eigene UV-Inseln, wählbare Texel­dichte, Textur wird umgerechnet | „Per-Face UV“, Auto-UV, Textur-Upscale |
+| `paint` | 14 Materialien (Schuppen, Platten, Horn, Flughaut, Auge, Glut, Kralle, Fell, Stein, Holz, Metall, Stoff, Leder, flach), Regeln pro Bone/Würfel/Seite/Raum | Malwerkzeuge, Textur-Generator-Add-ons |
+| `merge` | Teile zusammensetzen: gemeinsame Bones, Textur stapeln, Würfel im Schnittkasten entfernen, Animationen vereinen | Modelle zusammenführen |
+| `pack` | Spielfertig in `assets/<modid>/…`: Zweierpotenz-Textur, Glowmask, Clip-Namen `animation.<id>.<clip>`, Prüfung | Export GeckoLib |
+| `gltf` / `obj` | `.glb` mit Knochen, Ruhe­drehungen, Locators, allen Animationen, Glühen als Emission (gltf-validator: 0 Fehler) / OBJ+MTL | glTF/OBJ-Export |
+| `compare` | Umriss-IoU gegen ein Vorlagebild pro Ansicht, mit Toleranz, Farbabstand und Differenzbild | – |
+| `carve` | Visual Hull aus 2–6 Ansichten, Farben aus der passenden Ansicht, gierige Würfel | Bild-zu-Modell-Add-ons |
+| `vox` | MagicaVoxel `.vox` zu Würfeln mit Textur | MagicaVoxel-Import |
+| `anim` | `mirror` (links/rechts, auch `_vr/_hl`), `bake` (feste Bildrate), `speed`, `gen idle|walk|fly` | Animator-Werkzeuge |
+| `java` | Java-Edition-Block/Item-Modell mit Anzeige-Einstellungen (Hand, GUI, Boden), direkt in `assets/<modid>/models/…` | Export Java Block/Item |
+| `convert` | Umwandeln nach Endung: `.geo.json .bbmodel .glb .obj .bf .json .html .png` | „Exportieren als …“ |
+| `edit` | verschieben, skalieren, Bones umbenennen, löschen, neu einhängen, Ruhedrehung, auf den Boden stellen | Verschieben-/Skalieren-Werkzeuge, Outliner |
+| `optimize` | verdeckte Würfel und Flächen entfernen, nur wo nichts animiert wird oder alles zusammen bewegt | Optimize-Plugin |
+| `tex` | Farbvarianten (Farbton, Sättigung, Helligkeit, Tönung; Glühen bleibt) und Auflösung ändern | Textur anpassen, Resize |
+
+**Eingaben:** Alle Befehle lesen `.bf`, `.geo.json`, Blockbench-Projekte `.bbmodel` (jedes Format, eingebettete Texturen und Animationen) und Java-Block/Item-Modelle (`parent`-Kette und Texturen werden im `assets`-Ordner gefunden). Geprüft mit Amboss, Glocke, Braustand, Lagerfeuer, Kessel, Komposter, Schleifstein, Trichter, Laterne, Lesepult, Treppe und Steinsäge aus Minecraft 26.4.1.
+
+Neue Formen in `.bf` (werden beim Bauen in normale Würfel zerlegt, GeckoLib-tauglich):
+
+```text
+rod horn from 2 17 -9 to 4 22 -6 thick 1          # gedrehter Stab von A nach B
+sphere kopf at 0 15 -9 radius 3.5                 # achteckige Kugel aus Scheiben
+cylinder bein at 3 0 -4 radius 1.4 height 7       # Achteck-Säule, axis x|y|z
+```
+
+Beispiel: [examples/werkstatt_demo.bf](examples/werkstatt_demo.bf).
+
+### Neu in 0.6: Materialien mit Relief, Rüstungen, Gehen ohne Rutschen
+
+![Rüstung, Krone und alle Materialien](docs/bilder/material-0-6.png)
+
+```bash
+blockforge paint wolf.bf --repack 10 --mat "*=pelt" --mat "*horn*=bone"          # 13 Materialien mit eigenem Relief und Licht
+blockforge paint helm.bf --repack 10 --mat "*=steel:gravur:rand#d9a441"           # Zusätze: glatt, rand, lamellen, gravur
+blockforge new ruestung ritter && blockforge addon run minecraft/ruestung in=ritter.bf name=ritter out=fertig
+blockforge anim walk wolf.bf --length 1                                         # Füsse stehen fest, nennt das passende Tempo
+```
+
+### Neu in 0.5: Bauwerke, Netze, Add-ons
+
+```powershell
+blockforge bau render haus.bau -o haus.png                    # Bauwerk ansehen; bau check, bau build, bau pack
+blockforge terrain volcano --size 128x90x128 -o v.nbt --render v.png
+blockforge mesh statue.glb --height 32 --cell 2 --colors 8    # Netz aus Sculta, Bob oder Blender -> Würfel
+blockforge mesh statue.glb --blocks statue.nbt --height 20    # Netz -> Minecraft-Blöcke
+blockforge check wolf.bf --slits --profile umr/mob            # Spalten finden, Stilregeln eines Add-ons
+blockforge anim ground wolf.geo.json                          # Füsse aus dem Boden heben
+blockforge hitbox wolf.geo.json                               # sized(b, h), Reichweite je Angriff, VoxelShape
+blockforge icon wolf.geo.json --size 32                       # Inventarsymbol
+blockforge sprite schwert.png --length 32 --thick 0.8         # gezeichnetes Item als flaches Modell
+blockforge tex wolf.geo.json --ramp minecraft/glut            # Farbvariante aus einer Farbreihe
+blockforge batch -c "check wolf.bf" -c "render wolf.bf -o w.png"
+blockforge addon run umr/mob in=wolf.bf                       # Rezept: prüfen, Trefferbox, Bild
+```
+
+In `.bf` und `.bau` gibt es Werte, Schleifen und Bauteile (`let`, `repeat`, `if`, `part`, `use`, `include`, `{Formeln}`): `blockforge spec schleifen`.
+
 ## Live-Ansicht im Browser
 
 ```powershell
@@ -182,10 +270,14 @@ Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --an
 | `info` | Bone-Baum, Würfel, UV und Animationen als JSON |
 | `preview` | PNG-Bild mit Textur, Testmuster oder Farben, Pose oder Animationszeit, plus Prüfergebnis. Dazu `focus` (Nahansicht eines Bones), `frames` (Filmstreifen einer Animation) und `compare_file`/`compare_source` (Vorher-nachher) |
 | `build` | Schreibt `.geo.json`, `.animation.json` und die Textur, auch direkt in einen Mod-Ordner |
+| `spec` | Kurzfassung mit Kapitelliste; mit `topic` nur ein Kapitel: `modell`, `werkstatt`, `bau`, `terrain`, `schleifen`, `addon`, `netz` |
+| `werkstatt` | Mit `steps` mehrere Befehle in einem Aufruf (spart Zeit und Tokens). Führt `bau`, `terrain`, `mesh`, `icon`, `sprite`, `hitbox`, `addon`, `check`, `render`, `bake-ao`, `repack`, `paint`, `merge`, `pack`, `gltf`, `obj`, `compare`, `carve`, `vox`, `anim`, `java`, `convert`, `edit`, `optimize`, `tex`, `import`, `web` oder `bbmodel` aus (Argumente wie auf der Kommandozeile; bei `render -o x.png` kommt das Bild zurück) |
 
 **Für KIs gemacht:** Fehler und Warnungen nennen Code, Zeile und Abhilfe. Bei vertippten Namen von Bones, Würfeln, Animationen, Befehlen oder Optionen schlägt blockforge den richtigen Namen vor («Meintest du «head»?»). Die Bildlegende von `preview` beschreibt, was wo zu sehen ist.
 
 **Sicherheit:** Der Server liest und schreibt nur innerhalb von `--root` (Standard: aktueller Ordner). Pfade ausserhalb werden abgelehnt, auch über Symlinks und über `texture … file …` in einem Modell. Er sendet nichts ins Internet.
+
+Einrichtung für Claude Desktop, Codex, Cursor, Gemini CLI und VS Code: [docs/ki-einrichten.md](docs/ki-einrichten.md).
 
 In Claude Code einbinden (einmalig, gilt dann in allen Projekten):
 

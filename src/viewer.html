@@ -72,6 +72,7 @@
         <option value="flat">Farben pro Bone</option>
       </select>
       <label style="margin-top:8px"><input type="checkbox" id="pivots"> Gelenke anzeigen</label>
+      <label><input type="checkbox" id="lines"> Linien um jeden Würfel</label>
       <label><input type="checkbox" id="grid" checked> Boden anzeigen</label>
     </section>
     <section>
@@ -87,6 +88,7 @@
 <script>
 const LIVE = /*BF_LIVE*/false;
 let data = /*BF_DATA*/null;
+const START = Object.assign({ yaw: 35, pitch: 20, zoom: 1, anim: null }, /*BF_START*/null);
 
 const PALETTE = [[120,190,205],[230,220,120],[235,165,95],[215,110,110],[130,160,215],[170,135,205],[130,200,130],[215,150,190]];
 const $ = s => document.querySelector(s);
@@ -167,19 +169,21 @@ function cubeCorners(c, m) {
   let full = m; if (c.rotation.some(v => v)) { const center = c.from.map((v,i)=>v+c.size[i]/2); full = mul(m, around(c.pivot || center, c.rotation)); }
   const out = []; for (let i=0;i<8;i++) out.push(ap(full, [i&1?hi[0]:lo[0], i&2?hi[1]:lo[1], i&4?hi[2]:lo[2]])); return out; }
 
-// narrow phone screens: the model fits its longest side into the width, so start closer
-const BASE_ZOOM = matchMedia("(max-width: 760px)").matches ? 1.4 : 1;
-let cam = { yaw: 35, pitch: 20, zoom: BASE_ZOOM };
+const BASE = { yaw: START.yaw, pitch: START.pitch, zoom: START.zoom };
+let cam = { ...BASE };
 const VIEWS = { front:{yaw:0,pitch:0}, side:{yaw:90,pitch:0}, iso:{yaw:35,pitch:20} };
 // Turn the world so the camera looks along +z: yaw 0 = from the front (-z), yaw 90 = from the mob's right (+x),
 // positive pitch = from above.
 function viewMatrix() { return mul(R([-cam.pitch,0,0]), R([0,cam.yaw,0])); }
 
-let center = [0,12,0], extent = 24;
+let center = [0,12,0], extent = 24, wide = 24, tall = 24;
 function measure() {
   let lo=[1e9,1e9,1e9], hi=[-1e9,-1e9,-1e9];
-  for (const b of data.bones) for (const c of b.cubes) for (let i=0;i<3;i++) { lo[i]=Math.min(lo[i],c.from[i]); hi[i]=Math.max(hi[i],c.from[i]+c.size[i]); }
-  if (lo[0] > hi[0]) { center=[0,8,0]; extent=16; return; }
+  const rest = boneMatrices({});
+  for (const b of data.bones) for (const c of b.cubes) for (const p of cubeCorners(c, rest[b.name])) for (let i=0;i<3;i++) { lo[i]=Math.min(lo[i],p[i]); hi[i]=Math.max(hi[i],p[i]); }
+  if (lo[0] > hi[0]) { center=[0,8,0]; extent=wide=tall=16; return; }
+  // the space the model needs from any side, so turning it never cuts it off
+  wide = Math.max(8, Math.hypot(hi[0]-lo[0], hi[2]-lo[2])); tall = Math.max(8, 0.94*(hi[1]-lo[1]) + 0.2*wide);
   center = lo.map((v,i)=>(v+hi[i])/2); extent = Math.max(...hi.map((v,i)=>v-lo[i]), 8); }
 
 let zbuf = null, fbuf = null, cbuf = null;
@@ -189,16 +193,23 @@ function decodeTex(t) {
   for (let i=0; i<bin.length; i++) data[i] = bin.charCodeAt(i);
   let emit = null;
   if (t.emit) { const e = atob(t.emit); emit = new Uint8Array(e.length); for (let i=0; i<e.length; i++) emit[i] = e.charCodeAt(i); }
-  return { w: t.w, h: t.h, data, emit }; }
+  // half and quarter size (averaged), so fine textures don't flicker when the model is small
+  const mips = [{ w: t.w, h: t.h, data }];
+  for (let l=1; l<=2 && Math.min(mips[l-1].w, mips[l-1].h) >= 2; l++) { const p = mips[l-1], w = p.w>>1, h = p.h>>1, d = new Uint8Array(w*h*4);
+    for (let y=0; y<h; y++) for (let x=0; x<w; x++) { let A=0, r=0, g=0, b=0;
+      for (let k=0; k<4; k++) { const o = ((y*2+(k>>1))*p.w + x*2+(k&1))*4, a = p.data[o+3]; A += a; r += p.data[o]*a; g += p.data[o+1]*a; b += p.data[o+2]*a; }
+      const o = (y*w+x)*4; if (A) { d[o] = r/A; d[o+1] = g/A; d[o+2] = b/A; } d[o+3] = A/4; }
+    mips.push({ w, h, data: d }); }
+  return { w: t.w, h: t.h, data, emit, mips }; }
 function draw(pose) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   // render scale: device pixels, but at most ~1 million pixels so large screens stay smooth
-  const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(800_000 / Math.max(1, w*h)));
+  const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(1_000_000 / Math.max(1, w*h)));
   const cw = Math.max(1, Math.round(w*dpr)), ch = Math.max(1, Math.round(h*dpr));
   if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
   if (!data) return;
-  const V = viewMatrix(), scale = Math.min(w,h) * 0.62 / extent * cam.zoom, D = extent * 4;
+  const V = viewMatrix(), scale = Math.min(w*0.96/wide, h*0.92/tall) * cam.zoom, D = extent * 4;
   const project = p => { const q = ap(V, sub(p, center)); const f = D/(D+q[2]); return [w/2 - q[0]*scale*f, h/2 - q[1]*scale*f, q[2]]; };
   const light = norm([0.35,1,-0.6]);
   if ($('#grid').checked) { // floor grid in block steps (16 px), drawn first as background
@@ -217,6 +228,10 @@ function draw(pose) {
   const mats = boneMatrices(pose);
   const mode = $('#texmode').value;
   const tex = mode === 'tex' ? textures.tex : mode === 'uvtest' ? textures.uvtest : null;
+  // texels per screen pixel decide which texture size is read
+  const fine = tex ? tex.w / (data.uvw || tex.w) / (scale*dpr) : 1;
+  const lvl = mode === 'tex' && tex ? Math.max(0, Math.min(tex.mips.length-1, Math.round(Math.log2(fine)))) : 0, mip = tex ? tex.mips[lvl] : null;
+  const lines = !tex || $('#lines').checked;
   const tri = (a, b, c, id, col, shade, uv) => {
     const area = (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0]); if (Math.abs(area) < 1e-9) return;
     const x0 = Math.max(0, Math.floor(Math.min(a[0],b[0],c[0]))), x1 = Math.min(W-1, Math.ceil(Math.max(a[0],b[0],c[0])));
@@ -244,7 +259,8 @@ function draw(pose) {
           const o = (tv*tex.w + tu)*4;
           if (tex.data[o+3] < 128) continue; // transparent texel = hole, like cutout in Minecraft
           const sh = (tex.emit && tex.emit[tv*tex.w + tu]) ? 1.0 : shade; // glowing texels are not shaded
-          color = (Math.round(tex.data[o]*sh) << 16) | (Math.round(tex.data[o+1]*sh) << 8) | Math.round(tex.data[o+2]*sh);
+          const md = mip.data, m = (Math.min(mip.h-1, tv>>lvl)*mip.w + Math.min(mip.w-1, tu>>lvl))*4;
+          color = (Math.round(md[m]*sh) << 16) | (Math.round(md[m+1]*sh) << 8) | Math.round(md[m+2]*sh);
         }
         zbuf[i] = z; fbuf[i] = id; cbuf[i] = color; } } };
   let id = 0;
@@ -257,7 +273,7 @@ function draw(pose) {
         const out = ap(V, sub(fc, mid)), q = ap(V, sub(fc, center));
         if (out[0]*(0-q[0]) + out[1]*(0-q[1]) + out[2]*(-D-q[2]) < -1e-6) return;
         const n = cross(sub(wp[1],wp[0]), sub(wp[3],wp[0])); const nl = Math.hypot(...n);
-        const shade = (c.glow && c.glow[fi]) ? 1.0 : nl > 0 ? 0.62 + 0.38*Math.abs(dot(norm(n), light)) : 0.8;
+        const shade = (c.glow && c.glow[fi]) ? 1.0 : nl > 0 ? (tex ? 0.88 + 0.12*Math.abs(dot(norm(n), light)) : 0.62 + 0.38*Math.abs(dot(norm(n), light))) : 0.9;
         id++;
         const p = wp.map(q => { const s = project(q); return [s[0]*dpr, s[1]*dpr, s[2]]; });
         const uv = c.uv && c.uv[fi];
@@ -266,7 +282,7 @@ function draw(pose) {
   const r = Math.max(1, Math.round(dpr)); // outline thickness in device pixels
   for (let y=0; y<H; y++) for (let x=0, i=y*W; x<W; x++, i++) { const id = fbuf[i]; if (!id) continue;
     let edge = false;
-    for (let d=1; d<=r && !edge; d++)
+    if (lines) for (let d=1; d<=r && !edge; d++)
       edge = x-d < 0 || x+d >= W || y-d < 0 || y+d >= H || fbuf[i-d] !== id || fbuf[i+d] !== id || fbuf[i-d*W] !== id || fbuf[i+d*W] !== id;
     const col = cbuf[i], k = edge ? (tex ? 0.75 : 0.55) : 1, o = i*4;
     px[o] = ((col >> 16) & 255)*k; px[o+1] = ((col >> 8) & 255)*k; px[o+2] = (col & 255)*k; px[o+3] = 255; }
@@ -280,15 +296,16 @@ function draw(pose) {
 
 // ---------- UI ----------
 let playing = true, t = 0, last = performance.now();
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const currentAnim = () => data && data.animations.find(a => a.name === $('#anim').value);
 function fillUi(keepAnim) {
   $('#title').textContent = data.name;
   textures = { tex: decodeTex(data.texture), uvtest: decodeTex(data.uvtest) };
-  const sel = $('#anim'), prev = keepAnim ?? sel.value;
-  sel.innerHTML = '<option value="">– keine (Ruhepose) –</option>' + data.animations.map(a => `<option value="${a.name}">${a.name} · ${a.length}s · ${{loop:'Schleife',once:'einmal',hold:'halten'}[a.loop]}</option>`).join('');
+  const sel = $('#anim'), prev = keepAnim ?? (sel.value || START.anim);
+  sel.innerHTML = '<option value="">– keine (Ruhepose) –</option>' + data.animations.map(a => `<option value="${esc(a.name)}">${esc(a.name)} · ${a.length}s · ${{loop:'Schleife',once:'einmal',hold:'halten'}[a.loop]}</option>`).join('');
   sel.value = data.animations.some(a => a.name === prev) ? prev : (data.animations[0]?.name ?? '');
-  $('#bones').innerHTML = data.bones.map((b,i) => `<li><span class="sw" style="background:rgb(${PALETTE[i%PALETTE.length]})"></span>${b.name}</li>`).join('');
-  $('#diags').innerHTML = data.diags.length ? data.diags.map(d => `<div class="diag ${d.startsWith('FEHLER')?'err':''}">${d.replace(/</g,'&lt;')}</div>`).join('') : '<div style="color:#7bd88f;font-size:13px">✓ keine Probleme</div>';
+  $('#bones').innerHTML = data.bones.map((b,i) => `<li><span class="sw" style="background:rgb(${PALETTE[i%PALETTE.length]})"></span>${esc(b.name)}</li>`).join('');
+  $('#diags').innerHTML = data.diags.length ? data.diags.map(d => `<div class="diag ${d.startsWith('FEHLER')?'err':''}">${esc(d)}</div>`).join('') : '<div style="color:#7bd88f;font-size:13px">✓ keine Probleme</div>';
   measure(); }
 function frame(now) {
   const dt = (now - last)/1000; last = now; const a = currentAnim();
@@ -311,7 +328,7 @@ canvas.onpointerdown = e => {
   canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
   if (pts.size === 2) { drag = null; pinch = {d:pinchDist(), zoom:cam.zoom}; return; }
   drag = {x:e.clientX, y:e.clientY, yaw:cam.yaw, pitch:cam.pitch};
-  if (e.pointerType === 'touch') { const now = performance.now(); if (now - lastTap < 300) Object.assign(cam, VIEWS.iso, {zoom:BASE_ZOOM}); lastTap = now; }
+  if (e.pointerType === 'touch') { const now = performance.now(); if (now - lastTap < 300) Object.assign(cam, BASE); lastTap = now; }
 };
 canvas.onpointermove = e => {
   if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
@@ -320,7 +337,7 @@ canvas.onpointermove = e => {
 };
 canvas.onpointerup = canvas.onpointercancel = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; drag = null; };
 canvas.onwheel = e => { e.preventDefault(); zoomTo(cam.zoom * (e.deltaY < 0 ? 1.1 : 1/1.1)); };
-canvas.ondblclick = () => Object.assign(cam, VIEWS.iso, {zoom:BASE_ZOOM});
+canvas.ondblclick = () => Object.assign(cam, BASE);
 
 if (matchMedia('(pointer: coarse)').matches) $('#hint').textContent = 'Wischen = drehen · zwei Finger = zoomen · doppelt tippen = zurücksetzen';
 if (data) fillUi();

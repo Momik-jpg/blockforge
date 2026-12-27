@@ -2,7 +2,7 @@
 
 model slime
 texture 64x64
-style noise 0.1 edge 0.25
+style noise 0.1 edge 0.25 shade 0.6
 
 bone body pivot 0 0 0
   cube shell size 14 14 14 at 0 0 0

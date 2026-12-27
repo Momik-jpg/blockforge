@@ -4,7 +4,7 @@
 
 model test_mob
 texture 64x64
-style noise 0.12 edge 0.3
+style noise 0.12 edge 0.3 shade 0.6
 
 bone body pivot 0 12 0
   cube torso size 8 12 4 at 0 12 0

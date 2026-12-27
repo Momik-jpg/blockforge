@@ -1,0 +1,59 @@
+# Wachturm auf einem Hügel: zeigt Landschaft, Schleifen, Bauteile und Dächer.
+plan wachturm size 72 56 72 ground 0 seed 7
+
+terrain hills base 6 height 16 scale 44 erosion 1
+flatten 24 24 46 46 y 16 soft 9
+
+block mauer  = stone_bricks*7|andesite*2
+block sockel = polished_andesite
+let m = 35          # Mitte
+let r = 6           # Radius
+let y0 = 16         # Oberkante des Bodens
+
+# Turm: Sockel, Schaft, Böden
+cylinder {m} {y0} {m} radius {r+1} height 3 sockel
+cylinder {m} {y0+1} {m} radius {r} height 22 mauer hollow 1
+repeat etage 0 2
+  cylinder {m} {y0+1+etage*7} {m} radius {r-1} height 1 spruce_planks
+  put {m} {y0+7+etage*7} {m} lantern[hanging=true]
+  # vier schmale Fenster je Stock
+  repeat i 0 3
+    let a = i*90+45
+    box {m+round(cos(a)*r)} {y0+4+etage*7} {m+round(sin(a)*r)} {m+round(cos(a)*r)} {y0+5+etage*7} {m+round(sin(a)*r)} glass
+  end
+end
+cylinder {m} {y0+22} {m} radius {r-1} height 1 spruce_planks
+# Leiter an der Nordwand durch alle Böden
+box {m} {y0+2} {m-r+1} {m} {y0+22} {m-r+1} ladder[facing=south]
+
+# Streben aussen geben der runden Wand Tiefe
+repeat i 0 7
+  let a = i*45
+  let x = m+round(cos(a)*(r+1))
+  let z = m+round(sin(a)*(r+1))
+  if i != 2
+    box {x} {y0+3} {z} {x} {y0+20} {z} stone_brick_wall
+  end
+end
+
+# Wehrgang und Spitzdach
+cylinder {m} {y0+22} {m} radius {r+2} height 1 sockel only air
+cylinder {m} {y0+23} {m} radius {r+2} height 1 stone_brick_wall hollow 1
+repeat i 0 7
+  let x = m+round(cos(i*45)*(r-1))
+  let z = m+round(sin(i*45)*(r-1))
+  box {x} {y0+23} {z} {x} {y0+26} {z} stripped_dark_oak_log
+end
+cone {m} {y0+27} {m} radius {r+2} height 13 dark_oak_planks
+put {m} {y0+26} {m} lantern[hanging=true]
+put {m} {y0+40} {m} lightning_rod
+
+# Eingang im Süden und Weg hinunter
+clear {m} {y0+1} {m+r-1} {m} {y0+3} {m+r+1}
+door {m} {y0+1} {m+r} south spruce_door
+put {m-1} {y0+3} {m+r+1} wall_torch[facing=south]
+put {m+1} {y0+3} {m+r+1} wall_torch[facing=south]
+road {m} {m+r+2} 40 58 30 71 dirt_path*3|gravel width 3
+
+scatter 0 0 71 71 tree spruce density 0.02 on grass_block slope 2 gap 5
+scatter 0 0 71 71 grass*6|fern*2|poppy density 0.12 on grass_block

@@ -66,7 +66,9 @@ render m [--view front,side|sheet] [--cam yaw,pitch] [--zoom 3 --center x,y,z] [
 web m [--cam y,p --zoom z --anim clip] | serve m [--lan] | bbmodel m [--format bedrock] (öffnet ohne Plugin) | import m.geo.json | new quadruped wolf
 bake-ao m [--strength .5 --reach 2.5]            repack m --density 8      (Per-Face-UV, HD)
 paint m --repack 8 --mat "body=scales" --mat "*horn*=horn:#d65a0f" --mat "bauch*@front=plates" [--ao .5]
-      Materialien: scales plates horn membrane eye glow claw fur stone wood metal cloth leather flat
+      Relief mit Licht (--repack 8..12): steel gold bronze hide pelt timber rock ashlar velvet crystal bone mail jelly
+        dazu :glatt :rand :lamellen :gravur, :rand#d9a441 (zweite Farbe am Rand), z. B. --mat "*brust*=steel:gravur:rand#d9a441"
+      Einfach: scales plates horn membrane eye glow claw fur stone wood metal cloth leather flat
 merge basis.geo.json teil1.bf teil2.geo.json [--cut x0,y0,z0,x1,y1,z1] -o ordner --name drache
 pack m --assets ..\UMR\src\main\resources --modid usless_mobs --id glutdrache   (spielfertig + Prüfung)
 gltf m [-o m.glb] | obj m                         (Blender/three.js/Godot, mit Animationen)
@@ -74,6 +76,8 @@ compare m bild.png --view side@0,0,512,400 --view front@512,0,512,400 [--tol 2] 
 carve front=v.png side=s.png top=o.png --height 32 --cell 1 -o ordner --name x   (aus Bildern schnitzen)
 vox modell.vox [--cell 1]                         (MagicaVoxel)
 anim mirror|bake|speed|gen|simplify|ground m [--clip walk] [--offset .6] [--fps 20] [--factor 1.5] [--tol .25]   gen: walk idle fly attack roar hurt death
+anim walk m [--length 1 --amp 1]   (Gang mit Füssen, die fest am Boden stehen, Knie werden berechnet; nennt das passende Tempo im Spiel)
+Rüstung/Krone: new ruestung|krone x, Form ändern, dann addon run minecraft/ruestung in=x.bf name=x out=fertig (malen, Bild, ohne Figur ausliefern)
       ground = Füsse aus dem Boden heben (--body: ganzes Tier)
 check m --summary   (je Animation eine Zeile: anim-loop = Schleife ruckt, anim-jump = Sprung in einem Bild, anim-clip, anim-gap, anim-ground)
 java m [--item] [--assets res --modid id] [--id ns:block/x]   (Vanilla-Block/Item-Modell + Anzeige)
@@ -91,7 +95,7 @@ mcp [--root ordner]   (alle Befehle als MCP-Werkzeuge; werkstatt läuft mit BLOC
 
 ARBEITSWEISE
 1. bauen (.bf) -> 2. check -> 3. render --view viewer --unlit und sheet ansehen -> 4. compare gegen Vorlage
-5. repack + paint + bake-ao für die Textur -> 6. anim gen/mirror -> 7. optimize -> 8. pack in den Mod, gltf für Blender.
+5. paint --repack 10 mit Relief-Materialien für die Textur -> 6. anim walk, gen, mirror -> 7. optimize -> 8. pack in den Mod, gltf für Blender.
 Fremde Modelle: import x.bbmodel (-> .bf zum Weiterschreiben) oder direkt jeden Befehl darauf anwenden.
 Alle Ausgaben auf Deutsch; Fehler nennen Zeile und Abhilfe. Exit-Code 1 bei Fehlern.
 --mat "*=…" malt um leuchtende Texel herum; Knochen/Würfel ausdrücklich nennen, um sie zu ersetzen.

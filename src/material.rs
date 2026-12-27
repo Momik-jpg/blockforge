@@ -107,8 +107,21 @@ pub struct Rule {
     pub ramp: [[f64; 3]; 5],
     /// pattern cell size in model pixels (scales, stone, plates)
     pub cell: f64,
+    /// relief materials: seven-tone ramp, second ramp (border, verdigris) and how faces are worked
+    pub fine: Option<Fine>,
     /// only cubes whose centre (rest pose, world) lies in this box: x0,y0,z0,x1,y1,z1
     pub region: Option<[f64; 6]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Fine {
+    pub ramp: [[f64; 3]; 7],
+    pub second: Option<[[f64; 3]; 7]>,
+    pub work: crate::relief::Work,
+}
+
+fn fine_ramp(name: &str) -> [[f64; 3]; 7] {
+    crate::relief::default_ramp(name).map(|h| crate::modeltools::hex(h).unwrap().map(|v| v as f64))
 }
 
 /// Wildcard match: `*` stands for any text (any number of `*`).
@@ -131,6 +144,8 @@ pub fn glob(pat: &str, s: &str) -> bool {
     true
 }
 
+/// Relief materials (`steel`, `gold`, `pelt` …) also take a second colour `:rand#rrggbb` and the
+/// work on large faces `:glatt :rand :lamellen :gravur`.
 /// `bone[.cube][@face][x0,y0,z0,x1,y1,z1]=preset[:#rrggbb][:cell]`; `*` works as wildcard
 /// (`fluegel_*`, `*_horn`). The box in brackets limits the rule to cubes whose centre lies inside
 /// (useful for `.geo.json`, where cubes have no names, only `cube1`, `cube2` …).
@@ -171,27 +186,51 @@ pub fn parse_rule(s: &str) -> Result<Rule, String> {
     };
     let mut parts = rhs.split(':');
     let preset = parts.next().unwrap_or("").to_string();
-    if !PRESETS.iter().any(|p| p.0 == preset) {
-        return Err(format!("Material «{preset}» unbekannt. Erlaubt: {}", PRESETS.map(|p| p.0).join(", ")));
+    let relief = crate::relief::is(&preset);
+    if !relief && !PRESETS.iter().any(|p| p.0 == preset) {
+        let all: Vec<&str> = crate::relief::PRESETS.iter().chain(&PRESETS).map(|p| p.0).collect();
+        return Err(format!("Material «{preset}» unbekannt. Erlaubt: {}", all.join(", ")));
     }
+    let mut fine = relief.then(|| Fine {
+        ramp: fine_ramp(&preset),
+        second: match preset.as_str() {
+            "bronze" => Some(crate::relief::ramp_from([78.0, 138.0, 116.0], true)),
+            _ => None,
+        },
+        work: Default::default(),
+    });
     let mut ramp = default_ramp(&preset);
     let mut cell = match preset.as_str() {
         "scales" => 1.0,
         "stone" => 3.0,
         "plates" => 2.0,
+        "rock" => 3.2,
+        "ashlar" => 4.0,
+        "mail" => 1.6,
         _ => 1.0,
     };
     for p in parts {
+        let color = |t: &str| crate::parse::parse_color(t, 0).map_err(|e| e.msg);
         if p.starts_with('#') {
-            let c = crate::parse::parse_color(p, 0).map_err(|e| e.msg)?;
+            let c = color(p)?;
             ramp = ramp_from(c);
+            if let Some(f) = &mut fine {
+                f.ramp = crate::relief::ramp_from(c.map(|v| v as f64), preset == "steel");
+            }
+        } else if let (Some(f), Some(c)) = (&mut fine, p.strip_prefix("rand#").or_else(|| p.strip_prefix("frame#"))) {
+            f.second = Some(crate::relief::ramp_from(color(&format!("#{c}"))?.map(|v| v as f64), false));
+            if f.work == Default::default() && preset != "bronze" {
+                f.work = crate::relief::Work::Frame;
+            }
+        } else if let (Some(f), Some(w)) = (&mut fine, crate::relief::Work::parse(p)) {
+            f.work = w;
         } else if let Ok(v) = p.parse::<f64>() {
             cell = v.max(0.1);
         } else {
-            return Err(format!("«{p}» in Regel «{s}»: erwartet #rrggbb oder eine Zellgrösse"));
+            return Err(format!("«{p}» in Regel «{s}»: erwartet #rrggbb, eine Zellgrösse oder (bei Reliefs) glatt, rand, lamellen, gravur, rand#rrggbb"));
         }
     }
-    Ok(Rule { bone, cube, faces, preset, ramp, cell, region })
+    Ok(Rule { bone, cube, faces, preset, ramp, cell, fine, region })
 }
 
 fn rule_for<'a>(rules: &'a [Rule], m: &Model, q: &Quad, centre: [f64; 3]) -> Option<&'a Rule> {
@@ -211,6 +250,29 @@ fn rule_for<'a>(rules: &'a [Rule], m: &Model, q: &Quad, centre: [f64; 3]) -> Opt
 }
 
 /// Paints every face matched by a rule. Returns the number of faces painted.
+/// Makes rules forgiving and honest before painting: a bare name that fits no bone is taken as a cube
+/// name, and every rule that fits nothing at all is reported.
+pub fn resolve(m: &Model, rules: &mut [Rule]) -> Vec<String> {
+    let mut missing = vec![];
+    for r in rules {
+        let fits = |r: &Rule| {
+            m.bones.iter().any(|b| glob(&r.bone, &b.name) && b.cubes.iter().any(|c| r.cube.as_ref().is_none_or(|p| glob(p, &c.name))))
+        };
+        if fits(r) {
+            continue;
+        }
+        if r.cube.is_none() {
+            let by_cube = Rule { bone: "*".into(), cube: Some(r.bone.clone()), ..r.clone() };
+            if fits(&by_cube) {
+                *r = by_cube;
+                continue;
+            }
+        }
+        missing.push(r.cube.as_ref().map_or(r.bone.clone(), |c| format!("{}.{c}", r.bone)));
+    }
+    missing
+}
+
 pub fn paint(m: &Model, tex: &mut Texture, rules: &[Rule]) -> usize {
     let pose = Pose::new();
     let quads = geom::quads(m, &pose);
@@ -231,7 +293,7 @@ pub fn paint(m: &Model, tex: &mut Texture, rules: &[Rule]) -> usize {
         let centre = [sum[0] / n, sum[1] / n, sum[2] / n];
         let Some(r) = rule_for(rules, m, q, centre) else { continue };
         let c = &m.bones[q.bone].cubes[q.cube];
-        let ((ua, _), (va, _)) = texture::axes(q.face);
+        let ((ua, ur), (va, vr)) = texture::axes(q.face);
         let (lu, lv) = (c.size[ua].abs().max(1e-6), c.size[va].abs().max(1e-6));
         // longest cube axis = "length" for horn/claw gradients; its direction decides base vs tip
         let long = (0..3).max_by(|a, b| c.size[*a].abs().total_cmp(&c.size[*b].abs())).unwrap();
@@ -247,6 +309,27 @@ pub fn paint(m: &Model, tex: &mut Texture, rules: &[Rule]) -> usize {
         geom::each_texel(q, sx, sy, |tx, ty, _, _, _| {
             if tx >= 0 && ty >= 0 && tx < tex.w as i64 && ty < tex.h as i64 && tex.rgba[((ty as u32 * tex.w + tx as u32) as usize) * 4 + 3] > 0 {
                 any_opaque = true;
+            }
+        });
+        // left / upper edge of the face as seen from outside (inflate included)
+        let start = |ax: usize, rev: bool| q.local.iter().map(|p| p[ax]).fold(if rev { f64::MAX } else { f64::MIN }, if rev { f64::min } else { f64::max });
+        let relief = r.fine.as_ref().map(|f| {
+            let (_, _, tw, th) = q.uv.map_or((0, 0, 1, 1), |uv| geom::texel_rect(&uv, sx, sy));
+            // the rect may lie turned by 90 degrees in the atlas; the area is the same either way
+            let texel = (lu * lv / (tw.max(1) * th.max(1)) as f64).sqrt();
+            let square = c.size[long].abs() < 1.3 * (0..3).filter(|k| *k != long).map(|k| c.size[k].abs()).fold(0.0, f64::max);
+            crate::relief::Face {
+                preset: &r.preset,
+                w: lu + 2.0 * c.inflate,
+                h: lv + 2.0 * c.inflate,
+                origin: [start(ua, ur), start(va, vr)],
+                dir: [if ur { 1.0 } else { -1.0 }, if vr { 1.0 } else { -1.0 }],
+                upright: if long == va || (square && va == 1) { Some(true) } else if long == ua || square { Some(false) } else { None },
+                up: world_up,
+                cell: r.cell,
+                work: f.work,
+                seed: crate::noise::hash(&[q.bone as i64, 77]).mul_add(9000.0, 0.0) as i64 + if matches!(r.preset.as_str(), "pelt" | "mail" | "ashlar" | "velvet" | "hide" | "rock") { q.face.index() as i64 } else { q.cube as i64 * 7 + q.face.index() as i64 },
+                texel,
             }
         });
         geom::each_texel(q, sx, sy, |tx, ty, _, s, t| {
@@ -268,6 +351,22 @@ pub fn paint(m: &Model, tex: &mut Texture, rules: &[Rule]) -> usize {
             let along = ((lp[long] - c.from[long]) / c.size[long].abs().max(1e-6)).clamp(0.0, 1.0);
             // vertical position on side faces 0 (bottom) .. 1 (top)
             let vert = if q.face == Face::PosY || q.face == Face::NegY { 0.5 } else { ((lp[1] - c.from[1]) / c.size[1].abs().max(1e-6)).clamp(0.0, 1.0) };
+            if let Some(f) = &r.fine {
+                let lp = [0, 1, 2].map(|k| q.local[0][k] + s * (q.local[1][k] - q.local[0][k]) + t * (q.local[3][k] - q.local[0][k]));
+                let sh = relief.as_ref().unwrap().shade((lp[ua] - start(ua, ur)).abs(), (lp[va] - start(va, vr)).abs());
+                let mut c = crate::relief::color(&f.ramp, sh.level);
+                if let Some(two) = &f.second {
+                    let d = crate::relief::color(two, sh.level);
+                    c = std::array::from_fn(|k| c[k] + (d[k] - c[k]) * sh.second);
+                }
+                let a = if any_opaque { old_a } else { 255 };
+                tex.set(tx, ty, [c[0].round() as u8, c[1].round() as u8, c[2].round() as u8, a]);
+                if !tex.emit.is_empty() {
+                    tex.emit[i] = 0;
+                }
+                touched = true;
+                return;
+            }
             let edge_d = [s * lu, (1.0 - s) * lu, t * lv, (1.0 - t) * lv].into_iter().fold(f64::MAX, f64::min);
             let mut glow = false;
             let level: f64 = match r.preset.as_str() {

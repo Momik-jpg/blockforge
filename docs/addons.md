@@ -24,7 +24,7 @@ Durchgesehen am 26. und 27. Dezember 2026: alle 155 Einträge im offiziellen Ver
 | let_there_be_noise, noise_composite | `style noise`, `paint`-Materialien |
 | texture_stitcher, texture_downscaler, quick_box_uv_layout | `merge`, `tex --resize`, `repack` |
 | bakery, easings, easing_peasy, true_mirror | `anim bake`, Easings in der `.bf`, `mirror`, `anim mirror` |
-| animated_platforms (Füsse am Boden) | `check` (`anim-ground`), **neu** `anim ground` |
+| animated_platforms (Füsse am Boden) | `check` (`anim-ground`), `anim ground`, **neu in 0.6** `anim walk` |
 | reference_models | `compare`, `render --compare` |
 | export_to_blender, obj_animation_export | `gltf` mit Knochen und Animationen, `obj` |
 | resourcepack_packager, reexport_on_save, live_dev_reloader | `pack`, `build --assets`, `serve` |
@@ -41,6 +41,6 @@ Statt fremder Programme lädt blockforge Add-ons, die nur aus Daten bestehen: St
 
 ## Noch nicht vorhanden
 
-- Umgekehrte Kinematik für Beine (`two_bone_ik`) und Bewegung aus der Wurzel (`root_motion_extractor`).
+- Umgekehrte Kinematik für beliebige Knochen (`two_bone_ik`; für das Gehen macht das `anim walk`) und Bewegung aus der Wurzel (`root_motion_extractor`).
 - PBR-Texturen (`pbr_preview`), Rüstungsbesätze (`armor_trim_editor`), Spieler-Skins.
 - Animationen als Java-Code für Vanilla-Modelle (`animation_to_java`).

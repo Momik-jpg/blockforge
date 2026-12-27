@@ -106,12 +106,13 @@ pub fn rename_bone(m: &mut Model, old: &str, new: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Removes a bone with everything below it. Returns the removed bone names.
+/// Removes a bone (or every bone that fits a pattern like `figur*`) with everything below it. Returns the removed bone names.
 pub fn delete_bone(m: &mut Model, name: &str) -> anyhow::Result<Vec<String>> {
-    if m.bone(name).is_none() {
+    let fits = |n: &str| crate::material::glob(name, n);
+    if !m.bones.iter().any(|b| fits(&b.name)) {
         anyhow::bail!("Bone «{name}» gibt es nicht");
     }
-    let gone: Vec<String> = m.bones.iter().filter(|b| b.name == name || m.ancestors(&b.name).iter().any(|a| a == name)).map(|b| b.name.clone()).collect();
+    let gone: Vec<String> = m.bones.iter().filter(|b| fits(&b.name) || m.ancestors(&b.name).iter().any(|a| fits(a))).map(|b| b.name.clone()).collect();
     m.bones.retain(|b| !gone.contains(&b.name));
     for a in &mut m.animations {
         a.tracks.retain(|t| !gone.contains(&t.bone));

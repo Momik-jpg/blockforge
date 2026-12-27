@@ -6,6 +6,8 @@ pub const TEMPLATES: &[(&str, &str, &str)] = &[
     ("flyer", "Flieger: Körper, Kopf, Flügel, Schwanz – fliegen, gleiten", include_str!("../templates/flyer.bf")),
     ("spider", "Spinne: Körper, Kopf, 8 Beine – laufen, stehen", include_str!("../templates/spider.bf")),
     ("slime", "Schleim: Hülle, Kern, Augen – hüpfen, wabern", include_str!("../templates/slime.bf")),
+    ("ruestung", "Rüstung an einer Figur zum Anprobieren: Helm, Brust, Arme, Beine, Stiefel, Umhang", include_str!("../templates/ruestung.bf")),
+    ("krone", "Krone auf einem Kopf: Band, Zacken, ein Stein", include_str!("../templates/krone.bf")),
     ("haus", "Bauwerk: Fachwerkhaus mit Dach, Kamin, Licht und Einrichtung", include_str!("../templates/haus.bau")),
     ("turm", "Bauwerk: Wachturm auf einem Hügel mit Weg und Wald", include_str!("../examples/wachturm.bau")),
     ("insel", "Bauwerk: schwebende Insel mit Tempel", include_str!("../templates/insel.bau")),

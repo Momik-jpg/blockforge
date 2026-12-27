@@ -202,6 +202,17 @@ cylinder bein at 3 0 -4 radius 1.4 height 7       # Achteck-Säule, axis x|y|z
 
 Beispiel: [examples/werkstatt_demo.bf](examples/werkstatt_demo.bf).
 
+### Neu in 0.6: Materialien mit Relief, Rüstungen, Gehen ohne Rutschen
+
+![Rüstung, Krone und alle Materialien](docs/bilder/material-0-6.png)
+
+```bash
+blockforge paint wolf.bf --repack 10 --mat "*=pelt" --mat "*horn*=bone"          # 13 Materialien mit eigenem Relief und Licht
+blockforge paint helm.bf --repack 10 --mat "*=steel:gravur:rand#d9a441"           # Zusätze: glatt, rand, lamellen, gravur
+blockforge new ruestung ritter && blockforge addon run minecraft/ruestung in=ritter.bf name=ritter out=fertig
+blockforge anim walk wolf.bf --length 1                                         # Füsse stehen fest, nennt das passende Tempo
+```
+
 ### Neu in 0.5: Bauwerke, Netze, Add-ons
 
 ```powershell

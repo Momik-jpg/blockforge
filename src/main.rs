@@ -416,9 +416,9 @@ enum Cmd {
         #[arg(long)]
         hollow: bool,
     },
-    /// Animations-Werkzeuge: mirror (rechts -> links), bake (lineare Keys), simplify (weniger Keys), speed, gen (Clips erzeugen)
+    /// Animations-Werkzeuge: mirror (rechts -> links), bake (lineare Keys), simplify (weniger Keys), speed, gen (Clips erzeugen), walk (Füsse stehen fest)
     Anim {
-        /// mirror, bake, simplify, speed, gen oder ground (Füsse aus dem Boden heben)
+        /// mirror, bake, simplify, speed, gen, walk (Gang mit feststehenden Füssen) oder ground (Füsse aus dem Boden heben)
         action: String,
         input: PathBuf,
         #[command(flatten)]
@@ -1046,6 +1046,11 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         }
         Cmd::Paint { input, out, mats, mat_set, repack, ao, list } => {
             if list {
+                println!("Mit Relief und Licht (mit --repack 8 bis 12 am schönsten):");
+                for (n, d) in blockforge::relief::PRESETS {
+                    println!("  {n:<9} {d}");
+                }
+                println!("  dazu möglich: :gravur :rand :lamellen :glatt und eine zweite Farbe :rand#d9a441\n\nEinfache Muster:");
                 for (n, d) in blockforge::material::PRESETS {
                     println!("  {n:<9} {d}");
                 }
@@ -1057,13 +1062,19 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 None => mats,
             };
             anyhow::ensure!(!mats.is_empty(), "mindestens eine --mat Regel angeben (Liste: blockforge paint --list x)");
-            let rules: Vec<_> = mats.iter().map(|r| blockforge::material::parse_rule(r).map_err(anyhow::Error::msg)).collect::<anyhow::Result<_>>()?;
+            let mut rules: Vec<_> = mats.iter().map(|r| blockforge::material::parse_rule(r).map_err(anyhow::Error::msg)).collect::<anyhow::Result<_>>()?;
             let mut sc = scene::load(&input, out.texture.as_deref(), None)?;
             if let Some(d) = repack {
                 let p = blockforge::repack::repack(&sc.model, &sc.tex, &blockforge::repack::RepackOpts { density: d, ..Default::default() })?;
                 println!("umgepackt: {} Flächen, Atlas {}x{}", p.faces, p.tex.w, p.tex.h);
                 sc.model = p.model;
                 sc.tex = p.tex;
+            }
+            let missing = blockforge::material::resolve(&sc.model, &mut rules);
+            // sets are written for many models, so only rules given by hand must fit
+            if mat_set.is_none() && !missing.is_empty() {
+                let names: Vec<String> = sc.model.bones.iter().flat_map(|b| b.cubes.iter().map(move |c| format!("{}.{}", b.name, c.name))).take(12).collect();
+                anyhow::bail!("Regel trifft keinen Würfel: {}. Im Modell gibt es z. B. {}", missing.join(", "), names.join(", "));
             }
             let n = blockforge::material::paint(&sc.model, &mut sc.tex, &rules);
             println!("{n} Flächen bemalt");
@@ -1265,6 +1276,13 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     let kind = clip.clone().ok_or_else(|| anyhow::anyhow!("gen braucht --clip idle, walk, fly, attack, roar, hurt oder death"))?;
                     blockforge::animtools::generate(&mut sc.model, &kind, length, amp)?
                 }
+                "walk" => {
+                    let name = clip.clone().unwrap_or_else(|| "walk".into());
+                    let g = blockforge::gait::walk(&mut sc.model, &name, length, amp)?;
+                    println!("{name}: {} Beine ({} mit Knie), Füsse stehen fest (Abweichung höchstens {:.2} px)", g.legs, g.jointed, g.slip);
+                    println!("Passendes Tempo: {:.2} Blöcke pro Sekunde ({:.3} pro Tick). Läuft das Tier im Spiel anders, die Animation mit (Tempo im Spiel / {:.2}) abspielen.", g.speed, g.speed / 20.0, g.speed);
+                    1
+                }
                 "ground" => {
                     let mode = if body { blockforge::modeltools::GroundMode::Body } else { blockforge::modeltools::GroundMode::Legs };
                     let r = blockforge::modeltools::ground_clips(&mut sc.model, clip.as_deref(), mode)?;
@@ -1276,7 +1294,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     }
                     r.iter().filter(|x| x.1 != x.2).count()
                 }
-                o => anyhow::bail!("Aktion «{o}» unbekannt (mirror, bake, simplify, speed, gen, ground)"),
+                o => anyhow::bail!("Aktion «{o}» unbekannt (mirror, bake, simplify, speed, gen, walk, ground)"),
             };
             if action != "simplify" {
                 println!("{action}: {n} Spuren/Clips geändert");

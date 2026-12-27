@@ -69,3 +69,31 @@ fn terrain_files() {
     assert_eq!(std::fs::metadata(d.join("a.r16")).unwrap().len(), 40 * 40 * 2);
     assert!(bf(&d, &["bau", "check", "a.nbt"]).0);
 }
+
+#[test]
+fn armour_is_painted_shown_and_shipped_without_the_figure() {
+    let d = dir("ruestung");
+    for t in ["ruestung", "krone"] {
+        assert!(bf(&d, &["new", t, t]).0);
+        let (ok, out) = bf(&d, &["addon", "run", "minecraft/ruestung", &format!("in={t}.bf"), &format!("name={t}"), "out=fertig", "dichte=4"]);
+        assert!(ok, "{out}");
+        let geo = std::fs::read_to_string(d.join(format!("fertig/{t}.geo.json"))).unwrap();
+        assert!(geo.contains("armorHead") && !geo.contains("figur"), "{t}");
+        assert!(d.join(format!("fertig/{t}_bild.png")).exists());
+    }
+    // a rule that fits nothing is an error with the real names, a bare cube name is understood
+    let (ok, out) = bf(&d, &["paint", "krone.bf", "--mat", "helmm=steel", "-o", "x"]);
+    assert!(!ok && out.contains("helmm") && out.contains("figur_kopf.kopf"), "{out}");
+    let (ok, out) = bf(&d, &["paint", "krone.bf", "--mat", "gold_band=gold:gravur:rand#884422", "-o", "x"]);
+    assert!(ok && out.contains("6 Flächen bemalt"), "{out}");
+}
+
+#[test]
+fn walk_command_reports_its_speed() {
+    let d = dir("gang");
+    assert!(bf(&d, &["new", "quadruped", "wolf"]).0);
+    let (ok, out) = bf(&d, &["anim", "walk", "wolf.bf", "-o", "g", "--name", "wolf"]);
+    assert!(ok && out.contains("4 Beine") && out.contains("Blöcke pro Sekunde"), "{out}");
+    let (ok, out) = bf(&d, &["check", "g/wolf.geo.json"]);
+    assert!(ok && out.contains("0 Fehler, 0 Warnungen"), "{out}");
+}

@@ -143,7 +143,9 @@ pub fn check(m: &Model) -> Vec<Diag> {
                 .filter_map(|n| m.bone(n))
                 .flat_map(|o| &o.cubes)
                 .any(|c| c.contains(b.pivot, JOINT_TOL));
-        if !near_joint {
+        // worn armour turns with the player's joints: these pivots are given by Minecraft
+        let given = ["armorHead", "armorBody", "armorRightArm", "armorLeftArm", "armorRightLeg", "armorLeftLeg", "armorRightBoot", "armorLeftBoot"].contains(&b.name.as_str());
+        if !near_joint && !given {
             push(
                 Level::Warn,
                 b.line,

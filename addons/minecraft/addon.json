@@ -72,6 +72,19 @@
       "*wing*=membrane",
       "*claw*=claw",
       "*eye*=eye"
+    ],
+    "ruestung": [
+      "*stahl*=steel",
+      "*stahl_schiene*=steel:lamellen",
+      "*gold*=gold",
+      "*leder*=hide",
+      "*stoff*=velvet",
+      "*kristall*=crystal",
+      "*fell*=pelt",
+      "*holz*=timber",
+      "*knochen*=bone",
+      "*schuppen*=mail",
+      "*bronze*=bronze"
     ]
   },
   "recipes": {
@@ -98,6 +111,21 @@
         "bau render {in} -o {bild}_aussen.png",
         "bau render {in} --night --view se --keep y<6 -o {bild}_innen.png",
         "bau build {in} -o {out}"
+      ]
+    },
+    "ruestung": {
+      "about": "Rüstung oder Krone fein malen, an der Figur ansehen und ohne Figur ausliefern",
+      "params": {
+        "in": null,
+        "name": null,
+        "out": "fertig",
+        "dichte": "10"
+      },
+      "steps": [
+        "check {in} --summary",
+        "paint {in} --mat-set minecraft/ruestung --repack {dichte} -o {out} --name {name}_probe",
+        "render {out}/{name}_probe.geo.json --view sheet --aa 2 -o {out}/{name}_bild.png",
+        "edit {out}/{name}_probe.geo.json --delete figur* -o {out} --name {name}"
       ]
     }
   }

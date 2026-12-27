@@ -76,12 +76,14 @@ animations are read), Java Edition block/item `.json` (parents and textures reso
 | Landscape, heightmap | `terrain alpine --size 128x90x128 -o t.nbt --render t.png` (`.png`/`.r16` = 16-bit heights) |
 | Mesh to Minecraft | `mesh s.glb --height 32 --cell 2 --colors 8` (cubes), `mesh s.glb --blocks s.nbt` (blocks) |
 | Look at it | `render m --view sheet --aa 2`, `--cam yaw,pitch --zoom 3 --center x,y,z`, `--turntable 8`, `--anim walk --time .25` |
-| Texture | `paint m --repack 8 --mat "*=scales" --mat "head.eye*=eye" --ao .5`, `bake-ao`, `repack`, `tex --hue 120` |
+| Texture | `paint m --repack 10 --mat "*=pelt" --mat "*horn*=bone" --mat "head.eye*=eye"`; relief materials with their own light: steel gold bronze hide pelt timber rock ashlar velvet crystal bone mail jelly (options `:glatt :rand :lamellen :gravur :rand#d9a441`); flat patterns: `paint --list x`; `--ao .5`, `bake-ao`, `repack`, `tex --hue 120` |
 | Edit | `edit m --move/--scale/--rename a=b/--delete bone/--parent bone=p/--rotate bone=x,y,z/--ground` |
 | Clean up | `optimize m` (hidden cubes and faces, safe for animated bones) |
 | Combine parts | `merge base.geo.json part.bf --cut x0,y0,z0,x1,y1,z1 -o dir --name n` |
 | Animate | `anim gen m --clip walk`, `anim mirror m --clip walk --offset .5`, `anim bake`, `anim speed`, `anim simplify --tol .25` (fewer keys, same motion). Kinds for `gen`: walk, idle, fly, attack, roar, hurt, death |
 | Check animations | `check m --summary`: loop seams (`anim-loop`), single-frame leaps (`anim-jump`), clipping, gaps, feet below ground; one line per clip |
+| Walk without sliding feet | `anim walk m --length 1 --amp 1` (knees solved, prints the matching speed in blocks/s) |
+| Armour, crown on a figure | `new ruestung x` or `new krone x`, edit, then `addon run minecraft/ruestung in=x.bf name=x out=fertig` |
 | Fix feet in the ground | `anim ground m [--clip walk] [--body]` |
 | Find slits | `check m --slits` |
 | Hitbox, attack reach, VoxelShape | `hitbox m [--boxes 6]` |
@@ -115,6 +117,6 @@ animations are read), Java Edition block/item `.json` (parents and textures reso
 ### Repository layout
 
 `src/` (Rust 2024, deps: anyhow, clap, png, serde_json, flate2), `addons/` (built-in data add-ons), `data/blocks.txt` (block colours), `examples/` (`test_mob.bf`,
-`werkstatt_demo.bf`), `templates/` (biped, quadruped, flyer, spider, slime), `docs/`
+`werkstatt_demo.bf`), `templates/` (biped, quadruped, flyer, spider, slime, ruestung, krone), `docs/`
 (`formats.md`, `werkstatt.md`, `bauwerke.md`, `addons.md`, `ki-einrichten.md`), `skills/blockforge/SKILL.md`.
 Build: `cargo build --release`. Tests: `cargo test --release`.

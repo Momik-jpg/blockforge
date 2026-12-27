@@ -19,6 +19,13 @@ use crate::model::Model;
 use crate::texture::Texture;
 use crate::validate::{Diag, Level};
 
+/// Shipped inside the program: (name, addon.json, files as (folder, name, text)).
+type BuiltIn = (&'static str, &'static str, &'static [(&'static str, &'static str, &'static str)]);
+const BUILT_IN: &[BuiltIn] = &[
+    ("minecraft", include_str!("../addons/minecraft/addon.json"), &[("parts", "bauteile.bau", include_str!("../addons/minecraft/parts/bauteile.bau"))]),
+    ("umr", include_str!("../addons/umr/addon.json"), &[]),
+];
+
 /// Folders searched for add-ons, separated like PATH.
 pub const ENV: &str = "BLOCKFORGE_ADDONS";
 
@@ -187,8 +194,12 @@ impl Profile {
 
 pub fn load(dir: &Path) -> Result<Addon> {
     let file = dir.join("addon.json");
-    let text = crate::sandbox::read_string(&file)?;
-    let v: Value = serde_json::from_str(&text).with_context(|| file.display().to_string())?;
+    parse(dir, &crate::sandbox::read_string(&file)?)
+}
+
+fn parse(dir: &Path, text: &str) -> Result<Addon> {
+    let file = dir.join("addon.json");
+    let v: Value = serde_json::from_str(text).with_context(|| file.display().to_string())?;
     let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let name = match s("name") {
         n if n.is_empty() => dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -248,7 +259,18 @@ pub fn all() -> (Vec<Addon>, Vec<String>) {
             }
         }
     }
+    // own folders come first, so a project may replace a built-in add-on
+    for (n, text, _) in BUILT_IN {
+        if v.iter().all(|o| o.name != *n) && let Ok(a) = parse(Path::new("(eingebaut)"), text) {
+            v.push(a);
+        }
+    }
     (v, bad)
+}
+
+fn built_in(a: &Addon) -> &'static [(&'static str, &'static str, &'static str)] {
+    if a.dir != Path::new("(eingebaut)") { return &[] }
+    BUILT_IN.iter().find(|b| b.0 == a.name).map_or(&[], |b| b.2)
 }
 
 /// `addon/thing` or only `thing` when just one add-on has it.
@@ -281,6 +303,9 @@ pub fn file(sub: &str, name: &str) -> Result<(PathBuf, String)> {
     let (ad, thing) = name.split_once('/').unwrap_or(("", name));
     for a in list.iter().filter(|a| ad.is_empty() || a.name == ad) {
         for t in [thing.to_string(), format!("{thing}.bf"), format!("{thing}.bau")] {
+            if let Some(f) = built_in(a).iter().find(|f| f.0 == sub && f.1 == t) {
+                return Ok((PathBuf::from(f.1), f.2.to_string()));
+            }
             let p = a.dir.join(sub).join(&t);
             if p.is_file() {
                 return Ok((p.clone(), crate::sandbox::read_string(&p)?));
@@ -293,6 +318,7 @@ pub fn file(sub: &str, name: &str) -> Result<(PathBuf, String)> {
 
 pub fn files(a: &Addon, sub: &str) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(a.dir.join(sub)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "bf" || e == "bau")).filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+    v.extend(built_in(a).iter().filter(|f| f.0 == sub).map(|f| f.1.to_string()));
     v.sort();
     v
 }
@@ -370,6 +396,15 @@ mod tests {
         assert!(r.lines(&[]).is_err());
         assert_eq!(r.lines(&[("in".into(), "a b --x".into())]).unwrap()[0], ["render", "a b --x", "-o", "a b --x.png"]);
         assert!(r.lines(&[("in".into(), "a".into()), ("quatsch".into(), "1".into())]).is_err());
+    }
+
+    #[test]
+    fn built_in_parts_build() {
+        let p = crate::bau::compile("plan t size 24 12 24 ground 1\nbox 0 -1 0 23 -1 23 stone\ninclude minecraft/bauteile\nuse laterne 3 0 3\nuse brunnen 10 0 10\nuse saeule 16 0 4 5\nuse bogen 17 0 17 3 4", Path::new(".")).unwrap();
+        let d = crate::plancheck::check(&p, &Default::default());
+        assert!(d.is_empty(), "{d:?}");
+        let e = crate::bau::compile("plan t size 4 4 4\ninclude minecraft/nix", Path::new(".")).unwrap_err().to_string();
+        assert!(e.contains("Zeile 2") && e.contains("minecraft/bauteile.bau"), "{e}");
     }
 
     #[test]

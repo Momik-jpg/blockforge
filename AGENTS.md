@@ -45,11 +45,15 @@ Worktree `C:\Users\Andrin\Desktop\Projekte\UMR\slime\.worktrees\blockforge-test`
 
 ### First steps
 
-1. `blockforge spec` prints the whole `.bf` language and every command on one screen. Read it.
+1. `blockforge spec` prints a short core text and a list of chapters. Then read only the chapter you need:
+   `spec modell` (creatures, items), `spec werkstatt` (all commands), `spec bau` (buildings), `spec terrain`,
+   `spec schleifen` (loops, parts), `spec addon`, `spec netz` (glTF to cubes). `spec alles` prints everything.
 2. Prefer the MCP server when your client supports MCP: `blockforge mcp --root <project folder>`.
    Tools: `syntax`, `check`, `info`, `preview` (returns a PNG), `build`, `spec`,
-   `werkstatt` (runs any command below with CLI-style `args`; `render -o x.png` returns the image).
+   `werkstatt` (runs any command below; prefer `steps`: several command lines in one call, stops at the
+   first failure, returns up to four images).
 3. Without MCP, call the CLI. Every command prints what it wrote; exit code 1 means errors.
+   Chain steps with `blockforge batch -c "check m.bf" -c "render m.bf -o a.png"`.
 
 ### Coordinate system
 
@@ -68,6 +72,9 @@ animations are read), Java Edition block/item `.json` (parents and textures reso
 | Goal | Command |
 |---|---|
 | Write a model | `.bf` file, then `check`, `build` |
+| Building, dungeon, ruin | `.bau` file (`new haus`, `new turm`, `new insel`), then `bau check`, `bau render`, `bau build -o x.nbt`, `bau pack` for world generation |
+| Landscape, heightmap | `terrain alpine --size 128x90x128 -o t.nbt --render t.png` (`.png`/`.r16` = 16-bit heights) |
+| Mesh to Minecraft | `mesh s.glb --height 32 --cell 2 --colors 8` (cubes), `mesh s.glb --blocks s.nbt` (blocks) |
 | Look at it | `render m --view sheet --aa 2`, `--cam yaw,pitch --zoom 3 --center x,y,z`, `--turntable 8`, `--anim walk --time .25` |
 | Texture | `paint m --repack 8 --mat "*=scales" --mat "head.eye*=eye" --ao .5`, `bake-ao`, `repack`, `tex --hue 120` |
 | Edit | `edit m --move/--scale/--rename a=b/--delete bone/--parent bone=p/--rotate bone=x,y,z/--ground` |
@@ -75,6 +82,11 @@ animations are read), Java Edition block/item `.json` (parents and textures reso
 | Combine parts | `merge base.geo.json part.bf --cut x0,y0,z0,x1,y1,z1 -o dir --name n` |
 | Animate | `anim gen m --clip walk`, `anim mirror m --clip walk --offset .5`, `anim bake`, `anim speed`, `anim simplify --tol .25` (fewer keys, same motion). Kinds for `gen`: walk, idle, fly, attack, roar, hurt, death |
 | Check animations | `check m --summary`: loop seams (`anim-loop`), single-frame leaps (`anim-jump`), clipping, gaps, feet below ground; one line per clip |
+| Fix feet in the ground | `anim ground m [--clip walk] [--body]` |
+| Find slits | `check m --slits` |
+| Hitbox, attack reach, VoxelShape | `hitbox m [--boxes 6]` |
+| Inventory icon, flat item | `icon m --size 32`, `sprite sword.png --length 32 --thick .8` |
+| Project rules and recipes | `addon list`, `check m --profile umr/mob`, `addon run umr/mob in=m.bf`, `tex m --ramp minecraft/glut` |
 | Open in Blockbench | `bbmodel m` (GeckoLib plugin) or `bbmodel m --format bedrock` (no plugin; easings are baked into keys) |
 | Match a reference image | `compare m sheet.png --view front@x,y,w,h --view left@…` (IoU + diff image) |
 | Start from images | `carve front=a.png side=b.png top=c.png:rot180 --height 32` |
@@ -102,7 +114,7 @@ animations are read), Java Edition block/item `.json` (parents and textures reso
 
 ### Repository layout
 
-`src/` (Rust 2024, deps: anyhow, clap, png, serde_json), `examples/` (`test_mob.bf`,
+`src/` (Rust 2024, deps: anyhow, clap, png, serde_json, flate2), `addons/` (built-in data add-ons), `data/blocks.txt` (block colours), `examples/` (`test_mob.bf`,
 `werkstatt_demo.bf`), `templates/` (biped, quadruped, flyer, spider, slime), `docs/`
-(`formats.md`, `werkstatt.md`, `ki-einrichten.md`), `skills/blockforge/SKILL.md`.
+(`formats.md`, `werkstatt.md`, `bauwerke.md`, `addons.md`, `ki-einrichten.md`), `skills/blockforge/SKILL.md`.
 Build: `cargo build --release`. Tests: `cargo test --release`.

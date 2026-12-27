@@ -1,11 +1,11 @@
 ---
 name: blockforge
-description: Minecraft/GeckoLib-Modelle ohne Blockbench bauen, rendern, texturieren, animieren, vergleichen und spielfertig exportieren mit dem blockforge-CLI oder seinem MCP-Server.
+description: Minecraft-Modelle, Bauwerke und Landschaften ohne Blockbench bauen, rendern, texturieren, animieren, vergleichen und spielfertig exportieren mit dem blockforge-CLI oder seinem MCP-Server.
 ---
 
 # blockforge als Blockbench-Ersatz
 
-1. `blockforge spec` lesen (Sprache + alle Befehle auf einer Seite).
+1. `blockforge spec` lesen (kurz), dann nur das passende Kapitel: `spec modell`, `werkstatt`, `bau`, `terrain`, `schleifen`, `addon`, `netz`. Bauwerke und Landschaften sind `.bau`-Dateien mit eigenem Prüfer (`bau check`) und Bild (`bau render`).
 2. Modell als `.bf` schreiben. Koordinaten in Modellpixeln, y oben, front = -z, rechte Mob-Seite = +x. Schräge Teile mit `rod … from … to …`, runde mit `sphere`/`cylinder`.
 3. Nach jeder Änderung `blockforge check` und ein Bild ansehen: `render --view sheet --aa 2 -o a.png`, Details mit `--cam yaw,pitch --zoom 3 --center x,y,z`. Bildnamen wechseln, sonst zeigt die Bildansicht alte Bilder.
 4. Mit Vorlage: `compare modell vorlage.png --view front@… --view left@…`; Ziel ist IoU mit Toleranz, nicht streng. Differenzbild ansehen.
@@ -16,4 +16,4 @@ Fremde Modelle (.bbmodel, Java-Block/Item-.json, .vox) direkt als Eingabe nehmen
 
 Regeln: Nie ein Ergebnis zeigen, das nicht selbst gerendert und angesehen wurde. Prüfer-Warnungen lesen, Fehler beheben. Werkzeuge mit `-o ordner --name n` in einen eigenen Ordner schreiben, Original nicht überschreiben.
 
-Im MCP-Server heissen die Werkzeuge `syntax check info preview build spec werkstatt`; `werkstatt` nimmt `command` und `args` wie die Kommandozeile.
+Im MCP-Server heissen die Werkzeuge `syntax check info preview build spec werkstatt`; `werkstatt` nimmt `steps` (mehrere Befehlszeilen in einem Aufruf) oder `command` und `args`.

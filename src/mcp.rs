@@ -623,6 +623,17 @@ mod tests {
     }
 
     #[test]
+    fn spec_chapters() {
+        let r = rpc("tools/call", json!({"name": "spec", "arguments": {"topic": "bau"}}));
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("roof x0 y z0"));
+        assert_eq!(rpc("tools/call", json!({"name": "spec", "arguments": {"topic": "x"}}))["result"]["isError"], true);
+        // a step outside the root is refused before anything runs
+        let r = rpc("tools/call", json!({"name": "werkstatt", "arguments": {"steps": ["bau check ../../geheim.bau"]}}));
+        assert_eq!(r["result"]["isError"], true);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("ausserhalb"), "{r}");
+    }
+
+    #[test]
     fn preview_returns_png_image() {
         let r = rpc("tools/call", json!({"name": "preview", "arguments": {"file": "examples/test_mob.bf", "anim": "wave", "time": 1.5, "view": "front", "size": 64}}));
         let c = &r["result"]["content"];

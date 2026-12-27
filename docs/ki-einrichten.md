@@ -44,6 +44,16 @@ args = ["mcp", "--root", "ROOT"]
 { "mcpServers": { "blockforge": { "command": "BF", "args": ["mcp", "--root", "ROOT"] } } }
 ```
 
+## Google Antigravity
+
+`~/.gemini/config/mcp_config.json` (alle Projekte) oder `.agents/mcp_config.json` im Projektordner:
+
+```json
+{ "mcpServers": { "blockforge": { "command": "BF", "args": ["mcp", "--root", "ROOT"] } } }
+```
+
+In der IDE: im Agenten-Bereich das Menü «…», dann MCP Servers, Manage MCP Servers, View raw config. ([Anleitung von Google](https://antigravity.google/docs/mcp))
+
 ## VS Code (Copilot Chat, Agent-Modus)
 
 `.vscode/mcp.json`:
@@ -57,11 +67,11 @@ args = ["mcp", "--root", "ROOT"]
 | Werkzeug | Zweck |
 |---|---|
 | `syntax` | ganze Anleitung (README) |
-| `spec` | Sprache und alle Befehle auf einer Seite |
+| `spec` | Kurzfassung, mit `topic` ein Kapitel (modell, werkstatt, bau, terrain, schleifen, addon, netz) |
 | `check` | Prüfer für `.bf`, `.geo.json`, `.bbmodel`, Java-Modelle oder direkt Text |
 | `info` | Bones, Würfel, UV, Animationen als JSON |
 | `preview` | Bild als PNG (Pose, Animationszeit, UV-Testmuster) |
 | `build` | `.geo.json`, `.animation.json`, Textur schreiben, auch direkt in den Mod |
-| `werkstatt` | jeder weitere Befehl (render, paint, merge, pack, java, convert, edit, optimize, tex, compare, carve, gltf, …) |
+| `werkstatt` | jeder weitere Befehl, mit `steps` mehrere auf einmal (bau, terrain, mesh, icon, hitbox, addon, render, paint, merge, pack, java, convert, edit, optimize, tex, compare, carve, gltf, …) |
 
 Für Agenten, die Skills kennen (Claude, Codex): `skills/blockforge/SKILL.md` in den Skill-Ordner kopieren. Für alle anderen liegt `AGENTS.md` im Repo-Stamm (wird von Codex, Cursor, Copilot, Gemini und Claude gelesen).

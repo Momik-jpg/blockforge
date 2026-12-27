@@ -43,6 +43,22 @@ jobs:
           $B convert ci_out/demo.bbmodel ci_out/demo.glb
           $B java ci_out/demo.geo.json -o ci_out/demo_block.json
           $B optimize ci_out/demo.geo.json -o ci_out --name demo_opt
+          $B mesh ci_out/demo.glb --height 24 --cell 2 -o ci_out --name netz
+          $B hitbox ci_out/demo.geo.json
+          $B icon ci_out/demo.geo.json --size 32 -o ci_out/symbol.png
+      - name: Bauwerke, Landschaften, Add-ons
+        shell: bash
+        run: |
+          B=./target/debug/blockforge
+          for f in templates/*.bau examples/*.bau; do
+            out=$($B bau check "$f")
+            echo "$f: $(echo "$out" | tail -1)"
+            echo "$out" | tail -1 | grep -q "^0 Fehler, 0 Warnungen" || { echo "$out"; exit 1; }
+          done
+          $B bau build templates/haus.bau -o ci_out/haus.nbt -o ci_out/haus.schem
+          $B bau render ci_out/haus.nbt --size 160x120 -o ci_out/haus.png
+          $B terrain hills --size 48x40x48 -o ci_out/huegel.nbt -o ci_out/huegel.r16
+          $B addon run minecraft/ansehen in=templates/quadruped.bf bild=ci_out/q.png
 
   audit:
     runs-on: ubuntu-latest

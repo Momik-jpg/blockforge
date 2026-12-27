@@ -143,7 +143,7 @@ Beispiel Ring aus 8 Stacheln:  repeat i 0 7 / let a = i*45 / cube s{i} size 1 4 
 "##;
 
 const ADDON: &str = r##"Ein Add-on ist ein Ordner addons/<name>/ mit addon.json, nur Daten, kein Programmcode. Gesucht wird in addons/ hier und
-darüber sowie in BLOCKFORGE_ADDONS. Anlegen: addon new <name>. Ansehen: addon list, addon info <name>.
+darüber sowie in BLOCKFORGE_ADDONS; minecraft und umr sind eingebaut. Anlegen: addon new <name>. Ansehen: addon list, addon info <name>.
 profiles   Stilregeln für check --profile <addon>/<profil>: min_bones_per_cube min_cube max_cubes max_bones texture_max texture_min
            power_of_two contrast_min contrast_max confetti_max (Prozent einzelner Tupfer) max_colors slits clips bones max_thickness eyes_flush
 palettes   Farbreihen dunkel -> hell für tex --ramp <addon>/<name>

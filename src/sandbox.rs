@@ -90,6 +90,8 @@ fn real_path_strict(p: &Path) -> Option<PathBuf> {
 /// `..` clean-up and once exactly as the operating system would open the path.
 pub fn check(p: &Path) -> anyhow::Result<()> {
     let Some(r) = root() else { return Ok(()) };
+    // the parent of a bare file name is "", which means the current folder
+    let p = if p.as_os_str().is_empty() { Path::new(".") } else { p };
     let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     let lexical = within(&real_path(&normalize(&abs)), r);
     let os = real_path_strict(&abs).is_some_and(|x| within(&x, r));
@@ -121,6 +123,9 @@ pub fn write(p: &Path, bytes: impl AsRef<[u8]>) -> anyhow::Result<()> {
 
 pub fn create_dir_all(p: &Path) -> anyhow::Result<()> {
     check(p)?;
+    if p.as_os_str().is_empty() {
+        return Ok(());
+    }
     std::fs::create_dir_all(p)?;
     Ok(())
 }

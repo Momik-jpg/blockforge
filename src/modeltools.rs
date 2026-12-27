@@ -127,6 +127,8 @@ pub fn slits(m: &Model) -> Vec<Diag> {
     }
     by.sort_by_key(|e| std::cmp::Reverse(e.2));
     by.into_iter()
+        // one bone, one direction: two far parts that only happen to pass close to each other
+        .filter(|e| e.0 != e.1 || e.4 > 1)
         .map(|(a, b, n, cam, views)| {
             let place = if a == b { format!("bei «{a}»") } else { format!("zwischen «{a}» und «{b}»") };
             Diag {
@@ -221,7 +223,8 @@ pub fn ground_clips(m: &mut Model, clip: Option<&str>, mode: GroundMode) -> Resu
         times.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
         let worst = |m: &Model| -> f64 { times.iter().map(|t| { let p = pose_raw(&m.animations[ci], *t); below.iter().map(|b| deepest(m, b, &p)).fold(f64::MAX, f64::min) }).fold(f64::MAX, f64::min) };
         let before = worst(m);
-        if before > -0.02 {
+        // less than a fifth of a pixel is invisible and not worth extra keys
+        if before > -0.2 {
             out.push((name, before.min(0.0), before.min(0.0)));
             continue;
         }

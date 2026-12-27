@@ -1,10 +1,10 @@
 # blockforge
 
-**English:** blockforge is a headless Blockbench for AI agents and the command line. One Rust binary builds, edits, textures, animates, renders, compares and exports Minecraft models (GeckoLib entities, Bedrock geometry, Java block/item models). It reads `.bbmodel`, `.geo.json`, Java model `.json` and MagicaVoxel `.vox`, writes all of those plus glTF/OBJ, and ships an MCP server for Claude, Codex, Cursor, Gemini and VS Code. Agents: start with [AGENTS.md](AGENTS.md) and `blockforge spec`.
+**English:** blockforge is a headless Blockbench for AI agents and the command line. One Rust binary builds, edits, textures, animates, renders, compares and exports Minecraft models (GeckoLib entities, Bedrock geometry, Java block/item models). It reads `.bbmodel`, `.geo.json`, Java model `.json` and MagicaVoxel `.vox`, turns glTF meshes into cubes or blocks, writes all of those plus glTF/OBJ, builds structures and terrain from text (`.bau` to `.nbt`/`.schem`/heightmaps), and ships an MCP server for Claude, Codex, Cursor, Gemini and VS Code. Agents: start with [AGENTS.md](AGENTS.md) and `blockforge spec`.
 
 Ein kleines Programm ohne Oberfläche, das Minecraft-Modelle für GeckoLib aus einer Textbeschreibung baut. Die Idee kommt von Sculta, aber blockforge arbeitet mit Würfeln und Bones statt mit Meshes, weil GeckoLib keine Meshes zeichnet.
 
-Stand: **Werkstatt**. blockforge ist für Blockbench, was Sculta für Blender ist: alles, was man sonst in Blockbench und seinen Add-ons macht, geht hier über Befehle, ohne Oberfläche. Modell bauen (auch Stäbe, Kugeln, Zylinder), Studio-Bilder aus jeder Richtung, Umgebungsschatten in die Textur backen, UVs neu packen (Per-Face, HD), Materialien malen, Teile zusammenbauen, spielfertig in den Mod packen, glTF/OBJ für Blender, mit einem Vorlagebild vergleichen, aus Ansichten schnitzen, MagicaVoxel importieren, Animationen spiegeln, backen und erzeugen. Alles auch als MCP-Werkzeug. Übersicht auf einen Blick: `blockforge spec`. Details in [docs/werkstatt.md](docs/werkstatt.md), Formate in [docs/formats.md](docs/formats.md).
+Stand: **Werkstatt**. blockforge ist für Blockbench, was Sculta für Blender ist: alles, was man sonst in Blockbench und seinen Add-ons macht, geht hier über Befehle, ohne Oberfläche. Modell bauen (auch Stäbe, Kugeln, Zylinder), Studio-Bilder aus jeder Richtung, Umgebungsschatten in die Textur backen, UVs neu packen (Per-Face, HD), Materialien malen, Teile zusammenbauen, spielfertig in den Mod packen, glTF/OBJ für Blender, mit einem Vorlagebild vergleichen, aus Ansichten schnitzen, MagicaVoxel importieren, Animationen spiegeln, backen und erzeugen. Alles auch als MCP-Werkzeug. Dazu kommen Bauwerke und Landschaften ([docs/bauwerke.md](docs/bauwerke.md)), 3D-Netze als Würfel oder Blöcke, Trefferboxen, Symbole und eigene Add-ons ([docs/addons.md](docs/addons.md)). Übersicht auf einen Blick: `blockforge spec`, danach gezielt `blockforge spec <kapitel>`. Details in [docs/werkstatt.md](docs/werkstatt.md), Formate in [docs/formats.md](docs/formats.md).
 
 Erstellt von **Andrin Maag (Momik)** – [github.com/Momik-jpg](https://github.com/Momik-jpg).
 
@@ -56,7 +56,7 @@ cargo build --release
 .\target\release\blockforge.exe build wolf.bf             # .geo.json, .animation.json, .png
 ```
 
-Vorlagen: `biped` (Zweibeiner), `quadruped` (Vierbeiner), `flyer` (Flieger), `spider` (Spinne, 8 Beine), `slime` (Schleim). Alle haben Farben und Animationen und bestehen `check` ohne Warnung.
+Bauwerke: `new haus`, `new turm`, `new insel` (als `.bau`). Vorlagen für Modelle: `biped` (Zweibeiner), `quadruped` (Vierbeiner), `flyer` (Flieger), `spider` (Spinne, 8 Beine), `slime` (Schleim). Alle haben Farben und Animationen und bestehen `check` ohne Warnung.
 
 ## In Blockbench weiterbearbeiten
 
@@ -202,6 +202,25 @@ cylinder bein at 3 0 -4 radius 1.4 height 7       # Achteck-Säule, axis x|y|z
 
 Beispiel: [examples/werkstatt_demo.bf](examples/werkstatt_demo.bf).
 
+### Neu in 0.5: Bauwerke, Netze, Add-ons
+
+```powershell
+blockforge bau render haus.bau -o haus.png                    # Bauwerk ansehen; bau check, bau build, bau pack
+blockforge terrain volcano --size 128x90x128 -o v.nbt --render v.png
+blockforge mesh statue.glb --height 32 --cell 2 --colors 8    # Netz aus Sculta, Bob oder Blender -> Würfel
+blockforge mesh statue.glb --blocks statue.nbt --height 20    # Netz -> Minecraft-Blöcke
+blockforge check wolf.bf --slits --profile umr/mob            # Spalten finden, Stilregeln eines Add-ons
+blockforge anim ground wolf.geo.json                          # Füsse aus dem Boden heben
+blockforge hitbox wolf.geo.json                               # sized(b, h), Reichweite je Angriff, VoxelShape
+blockforge icon wolf.geo.json --size 32                       # Inventarsymbol
+blockforge sprite schwert.png --length 32 --thick 0.8         # gezeichnetes Item als flaches Modell
+blockforge tex wolf.geo.json --ramp minecraft/glut            # Farbvariante aus einer Farbreihe
+blockforge batch -c "check wolf.bf" -c "render wolf.bf -o w.png"
+blockforge addon run umr/mob in=wolf.bf                       # Rezept: prüfen, Trefferbox, Bild
+```
+
+In `.bf` und `.bau` gibt es Werte, Schleifen und Bauteile (`let`, `repeat`, `if`, `part`, `use`, `include`, `{Formeln}`): `blockforge spec schleifen`.
+
 ## Live-Ansicht im Browser
 
 ```powershell
@@ -240,8 +259,8 @@ Für ein Bild einer bestimmten Animationszeit: `render examples\test_mob.bf --an
 | `info` | Bone-Baum, Würfel, UV und Animationen als JSON |
 | `preview` | PNG-Bild mit Textur, Testmuster oder Farben, Pose oder Animationszeit, plus Prüfergebnis. Dazu `focus` (Nahansicht eines Bones), `frames` (Filmstreifen einer Animation) und `compare_file`/`compare_source` (Vorher-nachher) |
 | `build` | Schreibt `.geo.json`, `.animation.json` und die Textur, auch direkt in einen Mod-Ordner |
-| `spec` | Kurzreferenz aller Werkstatt-Befehle |
-| `werkstatt` | Führt `render`, `bake-ao`, `repack`, `paint`, `merge`, `pack`, `gltf`, `obj`, `compare`, `carve`, `vox`, `anim`, `java`, `convert`, `edit`, `optimize`, `tex`, `import`, `web` oder `bbmodel` aus (Argumente wie auf der Kommandozeile; bei `render -o x.png` kommt das Bild zurück) |
+| `spec` | Kurzfassung mit Kapitelliste; mit `topic` nur ein Kapitel: `modell`, `werkstatt`, `bau`, `terrain`, `schleifen`, `addon`, `netz` |
+| `werkstatt` | Mit `steps` mehrere Befehle in einem Aufruf (spart Zeit und Tokens). Führt `bau`, `terrain`, `mesh`, `icon`, `sprite`, `hitbox`, `addon`, `check`, `render`, `bake-ao`, `repack`, `paint`, `merge`, `pack`, `gltf`, `obj`, `compare`, `carve`, `vox`, `anim`, `java`, `convert`, `edit`, `optimize`, `tex`, `import`, `web` oder `bbmodel` aus (Argumente wie auf der Kommandozeile; bei `render -o x.png` kommt das Bild zurück) |
 
 **Für KIs gemacht:** Fehler und Warnungen nennen Code, Zeile und Abhilfe. Bei vertippten Namen von Bones, Würfeln, Animationen, Befehlen oder Optionen schlägt blockforge den richtigen Namen vor («Meintest du «head»?»). Die Bildlegende von `preview` beschreibt, was wo zu sehen ist.
 

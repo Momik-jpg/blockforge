@@ -32,6 +32,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
+ "flate2",
  "png",
  "qrcode",
  "serde_json",

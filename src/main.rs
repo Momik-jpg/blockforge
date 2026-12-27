@@ -1,3 +1,5 @@
+mod cmd_bau;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -496,6 +498,13 @@ enum Cmd {
         #[arg(long)]
         resize: Option<String>,
     },
+    /// Bauwerke und Landschaften: .bau, .nbt, .schem, Plan-.json bauen, prüfen, ansehen, schneiden, in die Welt bringen
+    Bau {
+        #[command(subcommand)]
+        cmd: cmd_bau::BauCmd,
+    },
+    /// Landschaft erzeugen (als Bauplan, Höhenbild oder Bild): plains hills alpine mesa canyon dunes volcano crater islands floating cavern
+    Terrain(cmd_bau::TerrainArgs),
     /// Kurze Sprach- und Befehlsreferenz für KI-Assistenten (wie `sculta spec`)
     Spec,
     /// MCP-Server über stdio für KI-Assistenten (Claude Code u. a.)
@@ -640,6 +649,8 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     match cli.cmd {
+        Cmd::Bau { cmd } => cmd_bau::bau(cmd),
+        Cmd::Terrain(a) => cmd_bau::terrain(a),
         Cmd::Build { input, out, assets, modid, target, force } => {
             let m = load(&input)?;
             let diags = validate::check(&m);

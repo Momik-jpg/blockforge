@@ -298,7 +298,7 @@ fn name(t: &mut Toks, what: &str) -> Result<String, BfError> {
 
 /// A comment is a `#` at the start of a word that is followed by a space, another `#`, `-`
 /// or the end of the line. `#8a5a2b` stays, because it is a colour.
-fn strip_comment(line: &str) -> &str {
+pub fn strip_comment(line: &str) -> &str {
     let b = line.as_bytes();
     for (i, &c) in b.iter().enumerate() {
         if c != b'#' {
@@ -316,13 +316,9 @@ fn strip_comment(line: &str) -> &str {
 
 pub fn parse(src: &str) -> Result<Vec<Line>, BfError> {
     let mut out = Vec::new();
-    for (i, raw) in src.lines().enumerate() {
-        let no = i + 1;
-        let text = strip_comment(raw);
-        let toks: Vec<&str> = text.split_whitespace().collect();
-        if toks.is_empty() {
-            continue;
-        }
+    for l in crate::expand::expand(src)? {
+        let no = l.no;
+        let toks: Vec<&str> = l.text.split_whitespace().collect();
         let mut t = Toks { toks, pos: 0, line: no };
         let kw = t.next().unwrap();
         let stmt = match kw {
